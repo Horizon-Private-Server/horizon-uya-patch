@@ -1881,10 +1881,24 @@ void patchQuickSelectTimer(void)
 
 extern void internal_wadGetSectors(int sector, int count, void* destination);
 
+// Total stereo tracks across wadArray in runCampaignMusic. Keep in step with the
+// per-WAD song counts there; a build producing a different total is discarded.
+#define CAMPAIGN_MUSIC_CAPACITY     (62)
+// Give up rebuilding after this many failed attempts, rather than hitting the
+// drive again every second for the rest of the session.
+#define CAMPAIGN_MUSIC_MAX_ATTEMPTS (8)
+// internal_wadGetSectors DMAs the sector in from the IOP, so its destination has
+// to be DMA-aligned. The game malloc (0x0011c7b8) only rounds up to 16 bytes;
+// every engine-side destination it is called with is 64-aligned.
+#define CAMPAIGN_MUSIC_DMA_ALIGN    (64)
+
 /*
  * NAME : runCampaignMusic
- * DESCRIPTION : Add campaign tracks using temporary heap conversion storage.
- * NOTES : Native music table storage is retained; publish only complete results.
+ * DESCRIPTION : Add campaign tracks to the native music table.
+ * NOTES : The disc is read once per boot, in the lobby, one WAD per frame; the
+ * NOTES : result is cached and republished after each level load so that no
+ * NOTES : disc access happens while a match is running. Native music table
+ * NOTES : storage is retained; publish only complete results.
  * ARGS :
  * RETURN :
  * AUTHOR : Troy "Metroynome" Pruitt
@@ -1893,6 +1907,13 @@ void runCampaignMusic(void)
 {
 	static u16 totalTracks;
 	static u8 retryFrames;
+	// Conversion result, cached across level loads so the disc is only ever read
+	// once per boot. Never published while a build is incomplete.
+	static u32 cachedTable[CAMPAIGN_MUSIC_CAPACITY * 4];
+	static u16 cachedTracks;
+	static u16 buildCount;
+	static u8 buildWad;
+	static u8 buildAttempts;
 	const int customSector = 0x1d8a;
 	const int multiplayerTracks = 14;
 	static const u16 wadArray[][2] = {
@@ -1935,43 +1956,38 @@ void runCampaignMusic(void)
 		{0x543, 1}  // 
 	};
 
-	// Do not read disc headers repeatedly in the lobby or during overlay loading.
-	if (!isInGame()) {
-		retryFrames = 0;
-		return;
-	}
-	int sector = musicGetSector();
-	if (!sector)
-		return;
-	// Native level loading replaces the table/sector; rebuild for that new table.
-	if (sector != customSector)
-		totalTracks = 0;
-	if (!config.enableSingleplayerMusic && !totalTracks)
-		return;
+	const int wadCount = sizeof(wadArray) / sizeof(wadArray[0]);
 
-	if (config.enableSingleplayerMusic && !totalTracks) {
+	// Build the table in the lobby, one WAD per frame, once per boot.
+	// internal_wadGetSectors blocks on the drive and DMAs the sector in from the
+	// IOP. Running 34 of those inside one frame of a live match was corrupting the
+	// receive queue that the network stack drains from the same game loop, which
+	// showed up as a TLB load miss in memcpy (0x0011d40c) and in the queue walk at
+	// 0x0014953c, both reached with a garbage packet-chain pointer.
+	if (isInMenus()) {
+		if (!config.enableSingleplayerMusic || cachedTracks)
+			return;
+		if (buildAttempts >= CAMPAIGN_MUSIC_MAX_ATTEMPTS)
+			return;
 		if (retryFrames) {
 			--retryFrames;
 			return;
 		}
-		retryFrames = 60;
-		int i;
-		int capacity = 0;
-		for (i = 0; i < sizeof(wadArray) / sizeof(wadArray[0]); ++i)
-			capacity += wadArray[i][1];
-		// 0x1818 was the old scratch reservation at 0x00269300. Allocate it
-		// instead, with a separate staging table so failed reads change nothing.
-		u8* workspace = malloc(0x1818 + capacity * 0x10);
-		if (!workspace)
+
+		// 0x1818 was the old scratch reservation at 0x00269300, which was
+		// 256-aligned. malloc is not, so align the read destination by hand.
+		u8* allocation = malloc(0x1818 + CAMPAIGN_MUSIC_DMA_ALIGN);
+		if (!allocation)
 			return;
-		u32* converted = (u32*)(workspace + 0x1818);
-		int count = 0;
-		for (i = 0; i < sizeof(wadArray) / sizeof(wadArray[0]); ++i) {
-			memset(workspace, 0, 0x1818);
-			internal_wadGetSectors(wadArray[i][0], 1, workspace);
-			u32 wadSector = ((u32*)workspace)[1];
-			if (wadSector < customSector)
-				break;
+		u8* workspace = (u8*)(((u32)allocation + (CAMPAIGN_MUSIC_DMA_ALIGN - 1))
+			& ~(CAMPAIGN_MUSIC_DMA_ALIGN - 1));
+
+		int i = buildWad;
+		int complete = 0;
+		memset(workspace, 0, 0x1818);
+		internal_wadGetSectors(wadArray[i][0], 1, workspace);
+		u32 wadSector = ((u32*)workspace)[1];
+		if (wadSector >= (u32)customSector) {
 			int j;
 			for (j = 0; j < wadArray[i][1]; ++j) {
 				int offset = (i == 0 ? 0x8 : 0x18) + j * (i == 0 ? 0x10 : 0x20);
@@ -1983,23 +1999,61 @@ void runCampaignMusic(void)
 				u32* song = (u32*)(workspace + offset);
 				if (!song[0] || !song[2] || !song[1] || song[1] != song[3])
 					break;
-				memcpy(converted + count * 4, song, 0x10);
-				converted[count * 4] += wadSector - customSector;
-				converted[count * 4 + 2] += wadSector - customSector;
-				++count;
+				if (buildCount >= CAMPAIGN_MUSIC_CAPACITY)
+					break;
+				memcpy(cachedTable + buildCount * 4, song, 0x10);
+				cachedTable[buildCount * 4] += wadSector - customSector;
+				cachedTable[buildCount * 4 + 2] += wadSector - customSector;
+				++buildCount;
 			}
-			if (j != wadArray[i][1])
-				break;
+			complete = (j == wadArray[i][1]);
 		}
-		if (count == capacity) {
-			memcpy(musicGetTrackTable(), converted, count * 0x10);
-			musicSetSector(customSector);
-			totalTracks = count;
-		}
-		free(workspace);
-		if (!totalTracks)
+		free(allocation);
+
+		if (!complete) {
+			// cachedTracks stays zero, so a half-built table is never published and
+			// the native table is left exactly as it was.
+			buildWad = 0;
+			buildCount = 0;
+			retryFrames = 60;
+			++buildAttempts;
 			return;
-		retryFrames = 0;
+		}
+
+		++buildWad;
+		if (buildWad >= wadCount) {
+			int capacity = 0;
+			for (i = 0; i < wadCount; ++i)
+				capacity += wadArray[i][1];
+			if (buildCount == capacity)
+				cachedTracks = buildCount;
+			else
+				++buildAttempts;
+			buildWad = 0;
+			buildCount = 0;
+			retryFrames = 60;
+		}
+		return;
+	}
+
+	// Nothing below this point touches the disc.
+	if (!isInGame())
+		return;
+	int sector = musicGetSector();
+	if (!sector)
+		return;
+	// Native level loading replaces the table/sector; republish the cached copy
+	// rather than reading the disc again mid-match.
+	if (sector != customSector)
+		totalTracks = 0;
+	if (!totalTracks) {
+		if (!config.enableSingleplayerMusic)
+			return;
+		if (!cachedTracks)
+			return;
+		memcpy(musicGetTrackTable(), cachedTable, cachedTracks * 0x10);
+		musicSetSector(customSector);
+		totalTracks = cachedTracks;
 	}
 
 	// The native maximum field is a count, not an inclusive upper bound.
