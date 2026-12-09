@@ -149,6 +149,7 @@ const int patches[][3] = {
 	{ 40, 0x00447d6c, 0x03e00008 }, // cameraRender +0x0000040c
 	{ 40, 0x00448f10, 0x0c112210 }, // cameraRender +0x000015b0
 	{ 40, 0x0046db20, 0x0c11dfac }, // vaGameplayHook
+	{ 40, 0x00478948, 0x0c11e0ea }, // KOTH shadow-stage callback
 	{ 40, 0x004951a4, 0x0c06525c }, // LOAD_LEVEL_RADAR_MAP_HOOK
 	{ 40, 0x004b0b28, 0x0c138f20 }, // SetTextureArrow_Hook
 	{ 40, 0x004b21f4, 0x0c138da4 }, // DM_RespawnUpdater
@@ -218,6 +219,7 @@ const int patches[][3] = {
 	{ 41, 0x004498ec, 0x03e00008 }, // cameraRender +0x0000040c
 	{ 41, 0x0044aa90, 0x0c1128f0 }, // cameraRender +0x000015b0
 	{ 41, 0x0046f6d0, 0x0c11e69c }, // vaGameplayHook
+	{ 41, 0x0047a508, 0x0c11e7da }, // KOTH shadow-stage callback
 	{ 41, 0x004972bc, 0x0c06525c }, // LOAD_LEVEL_RADAR_MAP_HOOK
 	{ 41, 0x004b2c40, 0x0c139766 }, // SetTextureArrow_Hook
 	{ 41, 0x004b430c, 0x0c1395ea }, // DM_RespawnUpdater
@@ -287,6 +289,7 @@ const int patches[][3] = {
 	{ 42, 0x004406ec, 0x03e00008 }, // cameraRender +0x0000040c
 	{ 42, 0x00441890, 0x0c110470 }, // cameraRender +0x000015b0
 	{ 42, 0x004664d0, 0x0c11c21c }, // vaGameplayHook
+	{ 42, 0x00471308, 0x0c11c35a }, // KOTH shadow-stage callback
 	{ 42, 0x0048cb94, 0x0c06525c }, // LOAD_LEVEL_RADAR_MAP_HOOK
 	{ 42, 0x004a8518, 0x0c136d9c }, // SetTextureArrow_Hook
 	{ 42, 0x004a9be4, 0x0c136c20 }, // DM_RespawnUpdater
@@ -356,6 +359,7 @@ const int patches[][3] = {
 	{ 43, 0x0043e2ac, 0x03e00008 }, // cameraRender +0x0000040c
 	{ 43, 0x0043f450, 0x0c10fb60 }, // cameraRender +0x000015b0
 	{ 43, 0x00464060, 0x0c11b8fc }, // vaGameplayHook
+	{ 43, 0x0046ee88, 0x0c11ba3a }, // KOTH shadow-stage callback
 	{ 43, 0x0048a264, 0x0c06525c }, // LOAD_LEVEL_RADAR_MAP_HOOK
 	{ 43, 0x004a5cb0, 0x0c136382 }, // SetTextureArrow_Hook
 	{ 43, 0x004a737c, 0x0c136206 }, // DM_RespawnUpdater
@@ -425,6 +429,7 @@ const int patches[][3] = {
 	{ 44, 0x0043d5ec, 0x03e00008 }, // cameraRender +0x0000040c
 	{ 44, 0x0043e790, 0x0c10f830 }, // cameraRender +0x000015b0
 	{ 44, 0x004633a0, 0x0c11b5cc }, // vaGameplayHook
+	{ 44, 0x0046e1c8, 0x0c11b70a }, // KOTH shadow-stage callback
 	{ 44, 0x0048967c, 0x0c06525c }, // LOAD_LEVEL_RADAR_MAP_HOOK
 	{ 44, 0x004a5000, 0x0c136056 }, // SetTextureArrow_Hook
 	{ 44, 0x004a66cc, 0x0c135eda }, // DM_RespawnUpdater
@@ -494,6 +499,7 @@ const int patches[][3] = {
 	{ 45, 0x0043adec, 0x03e00008 }, // cameraRender +0x0000040c
 	{ 45, 0x0043bf90, 0x0c10ee30 }, // cameraRender +0x000015b0
 	{ 45, 0x00460bd0, 0x0c11abdc }, // vaGameplayHook
+	{ 45, 0x0046ba08, 0x0c11ad1a }, // KOTH shadow-stage callback
 	{ 45, 0x00486f14, 0x0c06525c }, // LOAD_LEVEL_RADAR_MAP_HOOK
 	{ 45, 0x004a2898, 0x0c13567c }, // SetTextureArrow_Hook
 	{ 45, 0x004a3f64, 0x0c135500 }, // DM_RespawnUpdater
@@ -562,6 +568,7 @@ const int patches[][3] = {
 	{ 46, 0x0043ba6c, 0x03e00008 }, // cameraRender +0x0000040c
 	{ 46, 0x0043cc10, 0x0c10f150 }, // cameraRender +0x000015b0
 	{ 46, 0x004614c8, 0x0c11ae0c }, // vaGameplayHook
+	{ 46, 0x0046c2c8, 0x0c11af4a }, // KOTH shadow-stage callback
 	{ 46, 0x00486f0c, 0x0c06525c }, // LOAD_LEVEL_RADAR_MAP_HOOK
 	{ 46, 0x004a2890, 0x0c13566e }, // SetTextureArrow_Hook
 	{ 46, 0x004a3f5c, 0x0c1354f2 }, // DM_RespawnUpdater
@@ -630,6 +637,7 @@ const int patches[][3] = {
 	{ 47, 0x0043e2ec, 0x03e00008 }, // cameraRender +0x0000040c
 	{ 47, 0x0043f490, 0x0c10fb70 }, // cameraRender +0x000015b0
 	{ 47, 0x00463d48, 0x0c11b82c }, // vaGameplayHook
+	{ 47, 0x0046eb48, 0x0c11b96a }, // KOTH shadow-stage callback
 	{ 47, 0x0048978c, 0x0c06525c }, // LOAD_LEVEL_RADAR_MAP_HOOK
 	{ 47, 0x004a5110, 0x0c13608e }, // SetTextureArrow_Hook
 	{ 47, 0x004a67dc, 0x0c135f12 }, // DM_RespawnUpdater
@@ -698,6 +706,7 @@ const int patches[][3] = {
 	{ 48, 0x0043d5ec, 0x03e00008 }, // cameraRender +0x0000040c
 	{ 48, 0x0043e790, 0x0c10f830 }, // cameraRender +0x000015b0
 	{ 48, 0x00463048, 0x0c11b4ec }, // vaGameplayHook
+	{ 48, 0x0046de48, 0x0c11b62a }, // KOTH shadow-stage callback
 	{ 48, 0x00488a8c, 0x0c06525c }, // LOAD_LEVEL_RADAR_MAP_HOOK
 	{ 48, 0x004a4410, 0x0c135d4e }, // SetTextureArrow_Hook
 	{ 48, 0x004a5adc, 0x0c135bd2 }, // DM_RespawnUpdater
@@ -766,6 +775,7 @@ const int patches[][3] = {
 	{ 49, 0x0043cf6c, 0x03e00008 }, // cameraRender +0x0000040c
 	{ 49, 0x0043e110, 0x0c10f690 }, // cameraRender +0x000015b0
 	{ 49, 0x004629c8, 0x0c11b34c }, // vaGameplayHook
+	{ 49, 0x0046d7c8, 0x0c11b48a }, // KOTH shadow-stage callback
 	{ 49, 0x0048840c, 0x0c06525c }, // LOAD_LEVEL_RADAR_MAP_HOOK
 	{ 49, 0x004a3d90, 0x0c135bae }, // SetTextureArrow_Hook
 	{ 49, 0x004a545c, 0x0c135a32 }, // DM_RespawnUpdater
@@ -836,6 +846,7 @@ const int patches[][3] = {
 	{ 40, 0x00446ec4, 0x03e00008 }, // cameraRender +0x0000040c
 	{ 40, 0x00448068, 0x0c111e66 }, // cameraRender +0x000015b0
 	{ 40, 0x0046bfb8, 0x0c11d844 }, // vaGameplayHook
+	{ 40, 0x00476ba8, 0x0c11d982 }, // KOTH shadow-stage callback
 	{ 40, 0x004931b4, 0x0c065298 }, // LOAD_LEVEL_RADAR_MAP_HOOK
 	{ 40, 0x004ae5d8, 0x0c138570 }, // SetTextureArrow_Hook
 	{ 40, 0x004afca4, 0x0c1383f4 }, // DM_RespawnUpdater
@@ -905,6 +916,7 @@ const int patches[][3] = {
 	{ 41, 0x00448984, 0x03e00008 }, // cameraRender +0x0000040c
 	{ 41, 0x00449b28, 0x0c112516 }, // cameraRender +0x000015b0
 	{ 41, 0x0046daa8, 0x0c11df04 }, // vaGameplayHook
+	{ 41, 0x004786a8, 0x0c11e042 }, // KOTH shadow-stage callback
 	{ 41, 0x0049520c, 0x0c065298 }, // LOAD_LEVEL_RADAR_MAP_HOOK
 	{ 41, 0x004b0630, 0x0c138d86 }, // SetTextureArrow_Hook
 	{ 41, 0x004b1cfc, 0x0c138c0a }, // DM_RespawnUpdater
@@ -974,6 +986,7 @@ const int patches[][3] = {
 	{ 42, 0x0043f7c4, 0x03e00008 }, // cameraRender +0x0000040c
 	{ 42, 0x00440968, 0x0c1100a6 }, // cameraRender +0x000015b0
 	{ 42, 0x004648e8, 0x0c11ba94 }, // vaGameplayHook
+	{ 42, 0x0046f4e8, 0x0c11bbd2 }, // KOTH shadow-stage callback
 	{ 42, 0x0048ab24, 0x0c065298 }, // LOAD_LEVEL_RADAR_MAP_HOOK
 	{ 42, 0x004a5f48, 0x0c1363cc }, // SetTextureArrow_Hook
 	{ 42, 0x004a7614, 0x0c136250 }, // DM_RespawnUpdater
@@ -1043,6 +1056,7 @@ const int patches[][3] = {
 	{ 43, 0x0043d404, 0x03e00008 }, // cameraRender +0x0000040c
 	{ 43, 0x0043e5a8, 0x0c10f7b6 }, // cameraRender +0x000015b0
 	{ 43, 0x004624f8, 0x0c11b194 }, // vaGameplayHook
+	{ 43, 0x0046d0e8, 0x0c11b2d2 }, // KOTH shadow-stage callback
 	{ 43, 0x00488274, 0x0c065298 }, // LOAD_LEVEL_RADAR_MAP_HOOK
 	{ 43, 0x004a3760, 0x0c1359d2 }, // SetTextureArrow_Hook
 	{ 43, 0x004a4e2c, 0x0c135856 }, // DM_RespawnUpdater
@@ -1112,6 +1126,7 @@ const int patches[][3] = {
 	{ 44, 0x0043c744, 0x03e00008 }, // cameraRender +0x0000040c
 	{ 44, 0x0043d8e8, 0x0c10f486 }, // cameraRender +0x000015b0
 	{ 44, 0x00461838, 0x0c11ae64 }, // vaGameplayHook
+	{ 44, 0x0046c428, 0x0c11afa2 }, // KOTH shadow-stage callback
 	{ 44, 0x0048768c, 0x0c065298 }, // LOAD_LEVEL_RADAR_MAP_HOOK
 	{ 44, 0x004a2ab0, 0x0c1356a6 }, // SetTextureArrow_Hook
 	{ 44, 0x004a417c, 0x0c13552a }, // DM_RespawnUpdater
@@ -1181,6 +1196,7 @@ const int patches[][3] = {
 	{ 45, 0x00439ec4, 0x03e00008 }, // cameraRender +0x0000040c
 	{ 45, 0x0043b068, 0x0c10ea66 }, // cameraRender +0x000015b0
 	{ 45, 0x0045efe8, 0x0c11a454 }, // vaGameplayHook
+	{ 45, 0x00469be8, 0x0c11a592 }, // KOTH shadow-stage callback
 	{ 45, 0x00484ea4, 0x0c065298 }, // LOAD_LEVEL_RADAR_MAP_HOOK
 	{ 45, 0x004a02c8, 0x0c134cac }, // SetTextureArrow_Hook
 	{ 45, 0x004a1994, 0x0c134b30 }, // DM_RespawnUpdater
@@ -1249,6 +1265,7 @@ const int patches[][3] = {
 	{ 46, 0x0043ad04, 0x03e00008 }, // cameraRender +0x0000040c
 	{ 46, 0x0043bea8, 0x0c10edf6 }, // cameraRender +0x000015b0
 	{ 46, 0x0045faa0, 0x0c11a6f4 }, // vaGameplayHook
+	{ 46, 0x0046a668, 0x0c11a832 }, // KOTH shadow-stage callback
 	{ 46, 0x0048505c, 0x0c065298 }, // LOAD_LEVEL_RADAR_MAP_HOOK
 	{ 46, 0x004a0480, 0x0c134d0e }, // SetTextureArrow_Hook
 	{ 46, 0x004a1b4c, 0x0c134b92 }, // DM_RespawnUpdater
@@ -1317,6 +1334,7 @@ const int patches[][3] = {
 	{ 47, 0x0043d544, 0x03e00008 }, // cameraRender +0x0000040c
 	{ 47, 0x0043e6e8, 0x0c10f806 }, // cameraRender +0x000015b0
 	{ 47, 0x004622e0, 0x0c11b104 }, // vaGameplayHook
+	{ 47, 0x0046cea8, 0x0c11b242 }, // KOTH shadow-stage callback
 	{ 47, 0x0048789c, 0x0c065298 }, // LOAD_LEVEL_RADAR_MAP_HOOK
 	{ 47, 0x004a2cc0, 0x0c13571e }, // SetTextureArrow_Hook
 	{ 47, 0x004a438c, 0x0c1355a2 }, // DM_RespawnUpdater
@@ -1385,6 +1403,7 @@ const int patches[][3] = {
 	{ 48, 0x0043c884, 0x03e00008 }, // cameraRender +0x0000040c
 	{ 48, 0x0043da28, 0x0c10f4d6 }, // cameraRender +0x000015b0
 	{ 48, 0x00461620, 0x0c11add4 }, // vaGameplayHook
+	{ 48, 0x0046c1e8, 0x0c11af12 }, // KOTH shadow-stage callback
 	{ 48, 0x00486bdc, 0x0c065298 }, // LOAD_LEVEL_RADAR_MAP_HOOK
 	{ 48, 0x004a2000, 0x0c1353ee }, // SetTextureArrow_Hook
 	{ 48, 0x004a36cc, 0x0c135272 }, // DM_RespawnUpdater
@@ -1453,6 +1472,7 @@ const int patches[][3] = {
 	{ 49, 0x0043c1c4, 0x03e00008 }, // cameraRender +0x0000040c
 	{ 49, 0x0043d368, 0x0c10f326 }, // cameraRender +0x000015b0
 	{ 49, 0x00460f60, 0x0c11ac24 }, // vaGameplayHook
+	{ 49, 0x0046bb28, 0x0c11ad62 }, // KOTH shadow-stage callback
 	{ 49, 0x0048651c, 0x0c065298 }, // LOAD_LEVEL_RADAR_MAP_HOOK
 	{ 49, 0x004a1940, 0x0c13523e }, // SetTextureArrow_Hook
 	{ 49, 0x004a300c, 0x0c1350c2 }, // DM_RespawnUpdater
