@@ -684,4 +684,6 @@ float gameGetCpuUsage(void);
  */
 void gameIsGameRanked(bool yayOrNay);
 
+void gameSetWinner(int teamOrPlayerId, int isTeam);
+
 #endif // _LIBUYA_GAME_H_

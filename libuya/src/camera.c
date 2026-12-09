@@ -35,31 +35,31 @@ variableAddressCompact_t vaGAME_CAMERA = {
 #endif
 };
 
-VariableAddress_t vaCAMERA = {
+variableAddressCompact_t vaCAMERA = {
 #if UYA_PAL
 	.Lobby = 0,
-	.Bakisi = 0,
-	.Hoven = 0,
-	.OutpostX12 = 0,
-	.KorgonOutpost = 0,
-	.Metropolis = 0,
-	.BlackwaterCity = 0,
-	.CommandCenter = 0,
-	.BlackwaterDocks = 0,
-	.AquatosSewers = 0,
-	.MarcadiaPalace = 0,
+	.Bakisi = VA_COMPACT_BASE(0x00249e00),
+	.Hoven = VA_COMPACT_OFFSET(0x00249e00, 0x00249f40),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x00249e00, 0x00249e40),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x00249e00, 0x00249cc0),
+	.Metropolis = VA_COMPACT_OFFSET(0x00249e00, 0x00249d00),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x00249e00, 0x00249cc0),
+	.CommandCenter = VA_COMPACT_OFFSET(0x00249e00, 0x00249880),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x00249e00, 0x002499c0),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x00249e00, 0x00249a00),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x00249e00, 0x00249980),
 #else
 	.Lobby = 0,
-	.Bakisi = 0x00249f80,
-	.Hoven = 0,
-	.OutpostX12 = 0,
-	.KorgonOutpost = 0,
-	.Metropolis = 0,
-	.BlackwaterCity = 0,
-	.CommandCenter = 0,
-	.BlackwaterDocks = 0,
-	.AquatosSewers = 0,
-	.MarcadiaPalace = 0,
+	.Bakisi = VA_COMPACT_BASE(0x00249f80),
+	.Hoven = VA_COMPACT_OFFSET(0x00249f80, 0x0024a0c0),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x00249f80, 0x00249fc0),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x00249f80, 0x00249e40),
+	.Metropolis = VA_COMPACT_OFFSET(0x00249f80, 0x00249e80),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x00249f80, 0x00249e40),
+	.CommandCenter = VA_COMPACT_OFFSET(0x00249f80, 0x00249a00),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x00249f80, 0x00249b40),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x00249f80, 0x00249b80),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x00249f80, 0x00249b00),
 #endif
 };
 

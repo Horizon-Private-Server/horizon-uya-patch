@@ -1,5 +1,4 @@
 #include <tamtypes.h>
-#include <string.h>
 
 #include <libuya/stdio.h>
 #include <libuya/string.h>
@@ -21,18 +20,18 @@
 #include "messageid.h"
 #include "config.h"
 #include "include/koth.h"
+#include "hills.h"
+#ifdef KOTH_DEBUG_HILLS
+#include "debug.h"
+#endif
 
 #define KOTH_ENABLE_HILL_SYNC 1
 #define KOTH_FADE_WARNING 1
 #define KOTH_FADE_MIN_TRANSPARENCY 0.2f
 #define KOTH_FADE_FREQUENCY 0.6f
-#define KOTH_SIEGE_USE_BOLT_CRANK 1
-#define KOTH_CUBOID_SCALE 1.0f
-#define KOTH_RING_HEIGHT_SCALE 1.0f
 #define KOTH_SIZE_OPTIONS 7
 
 #define KOTH_HUD_SPRITE (SPRITE_HUD_BOLT)
-//#define KOTH_TIMER_ICON_SPRITE (0x51) // bolt
 #define KOTH_TIMER_ICON_SPRITE (0x63) // clock_widget
 #define KOTH_HUD_CONTAINER_ID (0xacdc0000)
 #define KOTH_HUD_FRAME_ID (KOTH_HUD_CONTAINER_ID + 1)
@@ -45,26 +44,18 @@
 #else
 #define KOTH_LOG(fmt, args...) ((void)0)
 #endif
-#define KOTH_LOGVEC(label, v) KOTH_LOG(label ": %d,%d,%d,%d\n", (int)(v)[0], (int)(v)[1], (int)(v)[2], (int)(v)[3])
 
 #ifndef TEAM_MAX
 #define TEAM_MAX 8
 #endif
 
-//TODO add height limits for scoring, currently unlimited. 
-#define KOTH_MAX_HILLS         (8)
-#define KOTH_RING_RADIUS       (10.0f)
-#define KOTH_RING_HEIGHT       (1.0f)
-#define KOTH_RING_ALPHA_SCALE  (1.0f)
+
 #define KOTH_SCORE_TICK_MS     (TIME_SECOND)
 #define KOTH_HILL_ACTIVE_MS    (TIME_SECOND * 60)
 #define KOTH_NAME_MAX_LEN      (7)
-#define KOTH_OCLASS_CUSTOM     (0x3000) // custom hill moby oclass
-#define KOTH_MAX_CUSTOM_CUBOIDS (32)
 
 #ifndef KOTH_RING_WALL_FX
 #define KOTH_RING_WALL_FX FX_VISIBOMB_HORIZONTAL_LINES
-//#define KOTH_RING_WALL_FX FX_TIRE_TRACKS
 #endif
 
 //TODO 1.1 is best at default scaling, but is a bit much if scaled 4x. Using less but may want to dynamically adjust 
@@ -78,29 +69,37 @@
 // Exposed from koth/main.c for map source selection.
 extern int isCustomMap;
 
-typedef struct KothHill {
-    VECTOR position;
-    Moby *moby;
-    Moby *drawMoby;
-    float scroll;
-    float radiusX;
-    float radiusY;
-    Cuboid cuboid;
-    int isCircle;
-    int drawAtMidpoint; // 1 = center of cuboid, 0 = base of cuboid
-    // Derived footprint (currently uniform circle; keep both axes for future ellipse support).
-    float footprintRx;
-    float footprintRy;
-    VECTOR axisX;          // normalized local X in world space
-    VECTOR axisY;          // normalized local Y in world space
-    VECTOR axisUp;         // normalized local Z in world space
-    float halfHeight;      // half-height derived from cuboid up axis length
-    int axesComputed;      // 1 if axes are valid
-    int preferRotYaw;      // 1 to prefer cuboid.rot.z for yaw (custom hills)
-#ifdef KOTH_RANDOM_ORDER
-    int orderIdx;
-#endif
-} KothHill_t;
+typedef struct kothHill {
+	/* 0x00 */ VECTOR position;
+	/* 0x10 */ float radiusX;
+	/* 0x14 */ float radiusY;
+	/* 0x18 */ float footprintRx;
+	/* 0x1c */ float footprintRy;
+	/* 0x20 */ VECTOR axisX;
+	/* 0x30 */ VECTOR axisY;
+	/* 0x40 */ VECTOR axisUp;
+	/* 0x50 */ float height;
+	/* 0x54 */ int isCircle;
+	/* 0x60 */ VECTOR inverseX;
+	/* 0x70 */ VECTOR inverseZ;
+	/* 0x80 */ VECTOR inverseUp;
+} kothHill_t;
+
+typedef struct hillVars {
+	/* 0x00 */ int index;
+} hillVars_t;
+
+static Moby* hillMoby;
+static int hillClass;
+static int lastHillMap;
+static float hillScroll;
+static int syncedHillIndex = -1;
+static int syncedHillWindow;
+static int kothTeamScores[TEAM_MAX];
+static int scoreAccounts[GAME_MAX_PLAYERS];
+static int scoreClients[GAME_MAX_PLAYERS];
+static int scoreTeams[GAME_MAX_PLAYERS];
+static int scoreRosterReady;
 
 typedef struct KothScoreRow {
     int team;
@@ -118,7 +117,7 @@ typedef struct KothHudCache {
     char timerBuf[32];
 } KothHudCache_t;
 
-static KothHill_t hills[KOTH_MAX_HILLS];
+static kothHill_t hills[KOTH_MAX_HILLS];
 static int hillCount = 0;
 static int initialized = 0;
 static int gameEndHookInstalled = 0;
@@ -136,12 +135,10 @@ static const float KOTH_HILL_SCALE_TABLE[KOTH_SIZE_OPTIONS] = {1.0f, 1.5f, 2.0f,
 static float hillScale = 1.0f; // default scale (idx 0)
 static int kothContestedStopsScore = 0;
 static int kothPointStacking = 0;
-static float kothScrollSpeedMultiplier = 1.0f;
-static float kothHillAlphaScale = 1.0f;
 static float kothScrollStep = 0.007f;
-static int kothAlphaNearBase = 0x80;
-static int kothAlphaFarBase = 0x50;
-static int kothAlphaFloorBase = 0x40;
+static int kothAlphaNearBase = 0x40;
+static int kothAlphaFarBase = 0;
+static int kothAlphaFloorBase = 0x28;
 static int kothRingWallFx = KOTH_RING_WALL_FX;
 static int kothUserCfgPollTimeMs = -TIME_SECOND;
 static int radarInitialized = 0;
@@ -153,8 +150,6 @@ static KothHudCache_t kothHudCache = {
 #ifdef KOTH_RANDOM_ORDER
 static int hillOrder[KOTH_MAX_HILLS];
 static int hillOrderCount = 0;
-static u32 hillOrderSeed = 0;
-static u32 hillOrderShuffleNonce = 0;
 
 // simple LCG for deterministic shuffling
 static u32 kothRngNext(u32 *state)
@@ -172,34 +167,12 @@ static int kothRandRange(u32 *state, int min, int max)
 }
 #endif
 
-static void kothApplyScaleToHill(KothHill_t *hill)
+static void kothApplyScaleToHill(kothHill_t* hill)
 {
-    if (!hill)
-        return;
-    float baseX = hill->radiusX;
-    float baseY = hill->radiusY;
-    if (baseX <= 0) baseX = KOTH_RING_RADIUS;
-    if (baseY <= 0) baseY = KOTH_RING_RADIUS;
-
-    if (hill->isCircle) {
-        // Circle uses the larger axis for a uniform footprint.
-        float base = baseX;
-        if (baseY > base)
-            base = baseY;
-        float scaled = base * hillScale;
-        if (scaled <= 0)
-            scaled = KOTH_RING_RADIUS * hillScale;
-        hill->footprintRx = scaled;
-        hill->footprintRy = scaled;
-    } else {
-        // Rectangle: keep independent axes, ignore rotation.
-        float scaledX = baseX * hillScale;
-        float scaledY = baseY * hillScale;
-        if (scaledX <= 0) scaledX = KOTH_RING_RADIUS * hillScale;
-        if (scaledY <= 0) scaledY = KOTH_RING_RADIUS * hillScale;
-        hill->footprintRx = scaledX;
-        hill->footprintRy = scaledY;
-    }
+	if (!hill)
+		return;
+	hill->footprintRx = hill->radiusX * hillScale;
+	hill->footprintRy = hill->radiusY * hillScale;
 }
 
 static void kothOnHillSizeUpdated(void)
@@ -213,503 +186,11 @@ static void kothOnHillSizeUpdated(void)
     }
 }
 static int kothScores[GAME_MAX_PLAYERS];
-static int lastBroadcastScore[GAME_MAX_PLAYERS];
 static PatchGameConfig_t *kothConfig = NULL;
 static int lastSeed = 0;
-static int kothInitLogged = 0;
-
-typedef struct KothCustomHillPVar {
-    int cuboidRefs[KOTH_MAX_CUSTOM_CUBOIDS];
-} KothCustomHillPVar_t;
-
-typedef struct KothVanillaHillSet {
-    const Cuboid *cuboids;
-    int count;
-} KothVanillaHillSet_t;
-
-// Vanilla hill cuboids (indexed by MAP_ID_* - MAP_ID_BAKISI).
-static const Cuboid VANILLA_HILLS_BAKISI[] = {
-    {
-        .matrix = {
-            {20, 0, 0, 0},
-            {0, 20, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {373.6029f, 414.3022f, 203.8417f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {20, 0, 0, 0},
-            {0, 30, 0, 0},
-            {0, 0, 1, 0}
-        },
-        .pos = {519.58356f, 398.7586f, 201.38f, 1},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {35, 0, 0, 0},
-            {0, 35, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {409.012f, 567.944f, 201.250f, 1},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {18, 0, 0, 0},
-            {0, 18, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {281.9309f, 429.3058f, 201.3012f, 1},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {30, 0, 0, 0},
-            {0, 30, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {325.4687f, 298.8129f, 201.1440f, 1},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {20, 0, 0, 0},
-            {0, 20, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {567.0633f, 259.2868f, 202.3434f, 1},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-};
-
-static const Cuboid VANILLA_HILLS_HOVEN[] = {
-    {
-        .matrix = {
-            {30, 0, 0, 0},
-            {0, 30, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {352.0844f, 334.7871f, 67.0f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {25, 0, 0, 0},
-            {0, 25, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {339.51f, 240.437f, 66.4f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {30, 0, 0, 0},
-            {0, 30, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {260.38f, 251.191f, 63.68f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {25, 0, 0, 0},
-            {0, 25, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {172.397f, 251.956f, 67.25f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {20, 0, 0, 0},
-            {0, 20, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {166.521f, 164.01f, 66.20f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-};
-
-static const Cuboid VANILLA_HILLS_OUTPOST[] = {
-    {
-        .matrix = {
-            {25, 0, 0, 0},
-            {0, 25, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {327.71f, 257.880f, 101.35f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {35, 0, 0, 0},
-            {0, 35, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {478.67f, 191.556f, 102.10f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {20, 0, 0, 0},
-            {0, 20, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {509.34f, 248.783f, 101.1f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {30, 0, 0, 0},
-            {0, 30, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {389.9045f, 236.870f, 102.10f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {25, 0, 0, 0},
-            {0, 25, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {373.82f, 285.54f, 101.1f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-};
-
-static const Cuboid VANILLA_HILLS_KORGON[] = {
-    {
-        .matrix = {
-            {33, 0, 0, 0},
-            {0, 33, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {359.3894f, 427.6866f, 97.0f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {25, 0, 0, 0},
-            {0, 25, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {322.8834f, 337.7596f, 97.1f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {20, 0, 0, 0},
-            {0, 20, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {395.0782f, 298.7676f, 97.0844f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {27, 0, 0, 0},
-            {0, 27, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {424.8894f, 335.7746f, 97.1f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {30, 0, 0, 0},
-            {0, 30, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {215.4736f, 338.2934f, 97.1f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {15, 0, 0, 0},
-            {0, 15, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {283.20f, 291.9809f, 97.3f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-};
-
-static const Cuboid VANILLA_HILLS_METRO[] = {
-    {
-        .matrix = {
-            {20, 0, 0, 0},
-            {0, 11, 0, 0},
-            {0, 0, 1, 0}
-        },
-        .pos = {755.4391f, 339.3310f, 338.8f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0.8125f, 0}
-    },
-    {
-        .matrix = {
-            {66.915f, 0, 0, 0},
-            {0, 66.915f, 0, 0},
-            {0, 0, 1, 0}
-        },
-        .pos = {797.5479f, 296.7849f, 336.597f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {66.915f, 0, 0, 0},
-            {0, 66.915f, 0, 0},
-            {0, 0, 1, 0}
-        },
-        .pos = {712.8783f, 381.7458f, 336.597f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {18, 0, 0, 0},
-            {0, 18, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {773.9068f, 445.8956f, 336.4594f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {18, 0, 0, 0},
-            {0, 18, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {737.2782f, 231.7361f, 336.4694f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {20, 0, 0, 0},
-            {0, 20, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {707.1735f, 290.8173f, 329.2778f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {20, 0, 0, 0},
-            {0, 20, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {803.4766f, 387.5046f, 329.2790f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-};
-
-static const Cuboid VANILLA_HILLS_BWCITY[] = {
-    {
-        .matrix = {
-            {25, 0, 0, 0},
-            {0, 25, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {226.9902f, 366.6711f, 81.6625f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {25, 0, 0, 0},
-            {0, 25, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {209.0136f, 171.8414f, 81.6825f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {30, 0, 0, 0},
-            {0, 30, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {219.9686f, 235.8673f, 87.4906f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {30, 0, 0, 0},
-            {0, 30, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {219.6191f, 297.8083f, 87.4906f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-};
-
-static const Cuboid VANILLA_HILLS_COMMAND[] = {
-    {
-        .matrix = {
-            {40, 0, 0, 0},
-            {0, 40, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {330.1714f, 365.327f, 35.0198f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-};
-
-static const Cuboid VANILLA_HILLS_BWDOCKS[] = {
-    {
-        .matrix = {
-            {20, 0, 0, 0},
-            {0, 20, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {211.7765f, 191.4453f, 100.4812f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {15, 0, 0, 0},
-            {0, 15, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {261.8332f, 191.4044f, 100.7406f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {15, 0, 0, 0},
-            {0, 15, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {261.8378f, 263.7712f, 98.3135f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {30, 0, 0, 0},
-            {0, 30, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {212.0f, 263.6f, 106.3031f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-};
-
-static const Cuboid VANILLA_HILLS_AQUATOS[] = {
-    {
-        .matrix = {
-            {16, 0, 0, 0},
-            {0, 16, 0, 0},
-            {0, 0, 1, 0}
-        },
-        .pos = {400.9128f, 336.8955f, 941.5f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-};
-
-static const Cuboid VANILLA_HILLS_MARCADIA[] = {
-    {
-        .matrix = {
-            {10, 0, 0, 0},
-            {0, 10, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {538.2250f, 843.2510f, 116.1824f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {20, 0, 0, 0},
-            {0, 20, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {502.108f, 864.6436f, 117.0f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {15, 0, 0, 0},
-            {0, 15, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {478.471f, 869.456f, 117.1281f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {15, 0, 0, 0},
-            {0, 15, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {450.248f, 889.508f, 117.0f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    },
-    {
-        .matrix = {
-            {15, 0, 0, 0},
-            {0, 15, 0, 0},
-            {0, 0, 2, 0}
-        },
-        .pos = {433.1663f, 862.41f, 116.9276f, 0},
-        .imatrix = 0,
-        .rot = {0, 0, 0, 0}
-    }
-};
-
-static const KothVanillaHillSet_t KOTH_VANILLA_HILLS[] = {
-    { VANILLA_HILLS_BAKISI,   (int)(sizeof(VANILLA_HILLS_BAKISI) / sizeof(VANILLA_HILLS_BAKISI[0])) },
-    { VANILLA_HILLS_HOVEN,    (int)(sizeof(VANILLA_HILLS_HOVEN) / sizeof(VANILLA_HILLS_HOVEN[0])) },
-    { VANILLA_HILLS_OUTPOST,  (int)(sizeof(VANILLA_HILLS_OUTPOST) / sizeof(VANILLA_HILLS_OUTPOST[0])) },
-    { VANILLA_HILLS_KORGON,   (int)(sizeof(VANILLA_HILLS_KORGON) / sizeof(VANILLA_HILLS_KORGON[0])) },
-    { VANILLA_HILLS_METRO,    (int)(sizeof(VANILLA_HILLS_METRO) / sizeof(VANILLA_HILLS_METRO[0])) },
-    { VANILLA_HILLS_BWCITY,   (int)(sizeof(VANILLA_HILLS_BWCITY) / sizeof(VANILLA_HILLS_BWCITY[0])) },
-    { VANILLA_HILLS_COMMAND,  (int)(sizeof(VANILLA_HILLS_COMMAND) / sizeof(VANILLA_HILLS_COMMAND[0])) },
-    { VANILLA_HILLS_BWDOCKS,  (int)(sizeof(VANILLA_HILLS_BWDOCKS) / sizeof(VANILLA_HILLS_BWDOCKS[0])) },
-    { VANILLA_HILLS_AQUATOS,  (int)(sizeof(VANILLA_HILLS_AQUATOS) / sizeof(VANILLA_HILLS_AQUATOS[0])) },
-    { VANILLA_HILLS_MARCADIA, (int)(sizeof(VANILLA_HILLS_MARCADIA) / sizeof(VANILLA_HILLS_MARCADIA[0])) },
-};
+#if KOTH_DEBUG
+static int kothInitLogged;
+#endif
 
 VariableAddress_t vaResurrectSpawnDistance = {
 #if UYA_PAL
@@ -739,63 +220,35 @@ VariableAddress_t vaResurrectSpawnDistance = {
 #endif
 };
 
-// TIME_UP gameEnd callsites (Team modes)
-static VariableAddress_t vaGameTimerEndHookDmTeams = {
+// TIME_UP gameEnd callsites shared by team and FFA modes.
+static VariableAddress_t vaGameTimerEndHook = {
 #if UYA_PAL
-    .Lobby = 0x0067063c,
-    .Bakisi = 0x00543fe4,
-    .Hoven = 0x005461ac,
-    .OutpostX12 = 0x0053ba84,
-    .KorgonOutpost = 0x0053916c,
-    .Metropolis = 0x0053856c,
-    .BlackwaterCity = 0x00535d54,
-    .CommandCenter = 0x005355ac,
-    .BlackwaterDocks = 0x00537e2c,
-    .AquatosSewers = 0x0053712c,
-    .MarcadiaPalace = 0x00536aac,
+	.Lobby = 0x0067063c,
+	.Bakisi = 0x00543fe4,
+	.Hoven = 0x005461ac,
+	.OutpostX12 = 0x0053ba84,
+	.KorgonOutpost = 0x0053916c,
+	.Metropolis = 0x0053856c,
+	.BlackwaterCity = 0x00535d54,
+	.CommandCenter = 0x005355ac,
+	.BlackwaterDocks = 0x00537e2c,
+	.AquatosSewers = 0x0053712c,
+	.MarcadiaPalace = 0x00536aac,
 #else
-    .Lobby = 0x0066dcec,
-    .Bakisi = 0x005416d4,
-    .Hoven = 0x005437dc,
-    .OutpostX12 = 0x005390f4,
-    .KorgonOutpost = 0x0053685c,
-    .Metropolis = 0x00535c5c,
-    .BlackwaterCity = 0x005333c4,
-    .CommandCenter = 0x00532df4,
-    .BlackwaterDocks = 0x00535634,
-    .AquatosSewers = 0x00534974,
-    .MarcadiaPalace = 0x005342b4,
+	.Lobby = 0x0066dcec,
+	.Bakisi = 0x005416d4,
+	.Hoven = 0x005437dc,
+	.OutpostX12 = 0x005390f4,
+	.KorgonOutpost = 0x0053685c,
+	.Metropolis = 0x00535c5c,
+	.BlackwaterCity = 0x005333c4,
+	.CommandCenter = 0x00532df4,
+	.BlackwaterDocks = 0x00535634,
+	.AquatosSewers = 0x00534974,
+	.MarcadiaPalace = 0x005342b4,
 #endif
 };
 
-// TIME_UP gameEnd callsites (Free-For-All / standard DM). Unknown maps remain 0.
-static VariableAddress_t vaGameTimerEndHookDmNoTeams = {
-#if UYA_PAL
-    .Lobby = 0x0067063c,
-    .Bakisi = 0x00543fe4,
-    .Hoven = 0x005461ac,
-    .OutpostX12 = 0x0053ba84,
-    .KorgonOutpost = 0x0053916c,
-    .Metropolis = 0x0053856c,
-    .BlackwaterCity = 0x00535d54,
-    .CommandCenter = 0x005355ac,
-    .BlackwaterDocks = 0x00537e2c,
-    .AquatosSewers = 0x0053712c,
-    .MarcadiaPalace = 0x00536aac,
-#else
-    .Lobby = 0x0066dcec,
-    .Bakisi = 0x005416d4,
-    .Hoven = 0x005437dc,
-    .OutpostX12 = 0x005390f4,
-    .KorgonOutpost = 0x0053685c,
-    .Metropolis = 0x00535c5c,
-    .BlackwaterCity = 0x005333c4,
-    .CommandCenter = 0x00532df4,
-    .BlackwaterDocks = 0x00535634,
-    .AquatosSewers = 0x00534974,
-    .MarcadiaPalace = 0x005342b4,
-#endif
-};
 
 static float clampf(float value, float min, float max)
 {
@@ -822,135 +275,10 @@ static int kothFloatIsSane(float value)
     return value == value && value > -10000.0f && value < 10000.0f;
 }
 
-/*
- * Disabled crash-hardening helper kept for quick restore during freeze triage.
- * The lean path now assumes hill extents are already valid once hills are scanned.
- */
-#if 0
-static float kothSanitizeExtent(float value, float fallback, float maxAbs)
-{
-    if (!kothFloatIsSane(value) || value <= 0.0f)
-        value = fallback;
-    if (value <= 0.0f)
-        value = 1.0f;
-    if (maxAbs > 0.0f)
-        value = clampf(value, 1.0f, maxAbs);
-    return value;
-}
-#endif
-
 static int kothVectorIsSane(VECTOR value)
 {
     return kothFloatIsSane(value[0]) && kothFloatIsSane(value[1]) && kothFloatIsSane(value[2]);
 }
-
-static int kothQuadPointsAreSane(VECTOR a, VECTOR b, VECTOR c, VECTOR d)
-{
-    return kothVectorIsSane(a) && kothVectorIsSane(b) && kothVectorIsSane(c) && kothVectorIsSane(d);
-}
-
-// Derive yaw for a hill using its cuboid basis; optionally prefer rot.z (for custom maps).
-static void kothComputeHillAxes(KothHill_t *hill)
-{
-    if (!hill)
-        return;
-
-    VECTOR x = {1,0,0,0};
-    VECTOR y = {0,1,0,0};
-    VECTOR z = {0,0,1,0};
-
-    vector_copy(x, hill->cuboid.matrix.v0);
-    vector_copy(y, hill->cuboid.matrix.v1);
-    vector_copy(z, hill->cuboid.matrix.v2);
-
-    float lenX = vector_length(x);
-    float lenY = vector_length(y);
-    float lenZ = vector_length(z);
-    if (lenX < 0.0001f) {
-        vector_copy(x, hill->cuboid.imatrix.v0);
-        lenX = vector_length(x);
-    }
-    if (lenY < 0.0001f) {
-        vector_copy(y, hill->cuboid.imatrix.v1);
-        lenY = vector_length(y);
-    }
-    if (lenZ < 0.0001f) {
-        vector_copy(z, hill->cuboid.imatrix.v2);
-        lenZ = vector_length(z);
-    }
-
-    // Preserve raw length for height/anchoring from the up axis.
-    float rawHeight = lenZ;
-
-    if (lenX > 0.0001f) vector_scale(x, x, 1.0f / lenX); else vector_copy(x, (VECTOR){1,0,0,0});
-    if (lenY > 0.0001f) vector_scale(y, y, 1.0f / lenY); else vector_copy(y, (VECTOR){0,1,0,0});
-    if (lenZ > 0.0001f) vector_scale(z, z, 1.0f / lenZ); else vector_copy(z, (VECTOR){0,0,1,0});
-
-    vector_copy(hill->axisX, x);
-    vector_copy(hill->axisY, y);
-    vector_copy(hill->axisUp, z);
-    if (rawHeight < 2.0f)
-        rawHeight = 2.0f; // clamp minimum raw height so scaled halfHeight doesn't get too small
-    hill->halfHeight = (rawHeight > 0.0001f) ? (rawHeight * KOTH_RING_HEIGHT_SCALE * 0.5f) : 0.0f;
-    hill->axesComputed = 1;
-}
-
-static void kothGetHillYaw(const KothHill_t *hill, float *cosYaw, float *sinYaw)
-{
-    float c = 1.0f, s = 0.0f;
-    if (hill) {
-        if (!hill->axesComputed)
-            kothComputeHillAxes((KothHill_t*)hill);
-
-        // Derive yaw from the X axis projected onto the XY plane.
-        float x = hill->axisX[0];
-        float y = hill->axisX[1];
-        if (x != 0.0f || y != 0.0f) {
-            float ang = atan2f(y, x);
-            c = cosf(ang);
-            s = sinf(ang);
-        }
-    }
-    if (cosYaw) *cosYaw = c;
-    if (sinYaw) *sinYaw = s;
-}
-
-#if 0 // unused helper kept for reference
-static void kothBuildSyntheticCuboid(KothHill_t *hill, VECTOR pos, float radius)
-{
-    if (!hill)
-        return;
-    float r = radius > 0 ? radius : KOTH_RING_RADIUS;
-    vector_copy(hill->cuboid.matrix.v0, (VECTOR){r * 2, 0, 0, 0});
-    vector_copy(hill->cuboid.matrix.v1, (VECTOR){0, r * 2, 0, 0});
-    vector_copy(hill->cuboid.matrix.v2, (VECTOR){0, 0, 1, 0});
-    vector_copy(hill->cuboid.pos, pos);
-    vector_copy(hill->cuboid.rot, (VECTOR){0,0,0,0});
-    MATRIX tmp;
-    matrix_unit(tmp);
-    memcpy(&hill->cuboid.imatrix, tmp, sizeof(mtx3));
-    hill->isCircle = 1;
-}
-#endif
-
-#if 0 // verbose cuboid logger (disabled)
-static void kothLogCuboid(const char *label, KothHill_t *hill)
-{
-#if KOTH_DEBUG
-    if (!hill) return;
-    KOTH_LOG("%s radii baseX=%d baseY=%d footprintX=%d footprintY=%d isCircle=%d\n",
-             label,
-             (int)hill->radiusX, (int)hill->radiusY,
-             (int)hill->footprintRx, (int)hill->footprintRy,
-             hill->isCircle);
-    KOTH_LOGVEC("[KOTH][DBG] cuboid v0", hill->cuboid.matrix.v0);
-    KOTH_LOGVEC("[KOTH][DBG] cuboid v1", hill->cuboid.matrix.v1);
-    KOTH_LOGVEC("[KOTH][DBG] cuboid v2", hill->cuboid.matrix.v2);
-    KOTH_LOGVEC("[KOTH][DBG] cuboid pos", hill->cuboid.pos);
-    KOTH_LOGVEC("[KOTH][DBG] cuboid rot", hill->cuboid.rot);
-#endif
-}
-#endif
 
 static void kothEnsureCycleStart(void);
 static int kothGetActiveHillIndex(void);
@@ -982,6 +310,7 @@ static int kothGetCurrentHillTimeLeftMs(void);
 static void kothInvalidateTimerDisplayCache(void);
 static void kothInvalidateScoreboardCache(void);
 static void kothUpdateTimerDisplayCache(void);
+void radarUpdate(void);
 static void kothRefreshScoreboardCache(GameSettings *s, GameOptions *o, int maxScore, int *scores);
 
 static float kothMapScrollSpeed(char value)
@@ -1009,13 +338,12 @@ void kothSetUserConfig(PatchConfig_t *config)
         return;
     kothUserCfgPollTimeMs = now;
 
-    kothScrollSpeedMultiplier = kothMapScrollSpeed(config ? config->kothScrollSpeed : 0);
-    kothScrollStep = 0.007f * kothScrollSpeedMultiplier;
+	kothScrollStep = 0.007f * kothMapScrollSpeed(config ? config->kothScrollSpeed : 0);
 
-    kothHillAlphaScale = kothMapHillAlphaScale(config ? config->kothHillTransparency : 0);
-    kothAlphaNearBase = (int)(0x80 * kothHillAlphaScale);
-    kothAlphaFarBase = (int)(0x50 * kothHillAlphaScale);
-    kothAlphaFloorBase = (int)(0x40 * kothHillAlphaScale);
+	float alphaScale = kothMapHillAlphaScale(config ? config->kothHillTransparency : 0);
+    kothAlphaNearBase = (int)(0x40 * alphaScale);
+    kothAlphaFarBase = 0;
+    kothAlphaFloorBase = (int)(0x28 * alphaScale);
     if (kothAlphaNearBase > 0xFF) kothAlphaNearBase = 0xFF;
     if (kothAlphaFarBase > 0xFF) kothAlphaFarBase = 0xFF;
     if (kothAlphaFloorBase > 0xFF) kothAlphaFloorBase = 0xFF;
@@ -1063,320 +391,133 @@ static int kothUseTeams(void)
     return go && go->GameFlags.MultiplayerGameFlags.Teams;
 }
 
-static int kothGetActiveHillIndex(void);
+
+static int kothAddHill(const Cuboid* cuboid)
+{
+	kothHill_t* hill;
+	float x, z, up;
+	if (hillCount >= KOTH_MAX_HILLS)
+		return 0;
+	hill = &hills[hillCount];
+	vector_copy(hill->axisX, cuboid->matrix.v0);
+	vector_copy(hill->axisY, cuboid->matrix.v1);
+	vector_copy(hill->axisUp, cuboid->matrix.v2);
+	x = vector_length(hill->axisX);
+	z = vector_length(hill->axisY);
+	up = vector_length(hill->axisUp);
+	if (x <= 0 || z <= 0 || up <= 0)
+		return 0;
+	vector_copy(hill->position, cuboid->pos);
+	hill->position[3] = 1;
+	hill->radiusX = x;
+	hill->radiusY = z;
+	hill->isCircle = up > 1.0001f;
+	hill->height = up;
+	vector_normalize(hill->axisX, hill->axisX);
+	vector_normalize(hill->axisY, hill->axisY);
+	vector_normalize(hill->axisUp, hill->axisUp);
+	// Reciprocal basis converts world-space deltas into the drawn hill's local axes.
+	vector_outerproduct(hill->inverseX, hill->axisY, hill->axisUp);
+	float determinant = vector_innerproduct_unscaled(hill->axisX, hill->inverseX);
+	if (!(fabsf(determinant) > 0.0001f))
+		return 0;
+	vector_outerproduct(hill->inverseZ, hill->axisUp, hill->axisX);
+	vector_outerproduct(hill->inverseUp, hill->axisX, hill->axisY);
+	vector_scale(hill->inverseX, hill->inverseX, 1.0f / determinant);
+	vector_scale(hill->inverseZ, hill->inverseZ, 1.0f / determinant);
+	vector_scale(hill->inverseUp, hill->inverseUp, 1.0f / determinant);
+	++hillCount;
+	kothApplyScaleToHill(hill);
+	return 1;
+}
 
 static void scanHillsOnce(void)
 {
-    if (initialized)
-        return;
-
-    memset(hills, 0, sizeof(hills));
-    hillCount = 0;
-    int source = 0; // 1=custom, 2=siege, 3=vanilla
-
-    // On vanilla maps, prefer the hard-coded hill set.
-    if (!isCustomMap) {
-        GameSettings *gs = gameGetSettings();
-        int mapId = gs ? gs->GameLevel : GAME_MAP_ID;
-        if (mapId >= MAP_ID_BAKISI && mapId <= MAP_ID_MARCADIA) {
-            int idx = mapId - MAP_ID_BAKISI;
-            const KothVanillaHillSet_t *set = &KOTH_VANILLA_HILLS[idx];
-            int c;
-            for (c = 0; c < set->count && hillCount < KOTH_MAX_HILLS; ++c) {
-                const Cuboid *cub = &set->cuboids[c];
-                if (!cub)
-                    continue;
-                float rx = vector_length(cub->matrix.v0) * 0.5f * KOTH_CUBOID_SCALE;
-                float ry = vector_length(cub->matrix.v1) * 0.5f * KOTH_CUBOID_SCALE;
-                if (rx <= 0 || ry <= 0)
-                    continue;
-
-                vector_copy(hills[hillCount].position, cub->pos);
-                hills[hillCount].position[3] = 1;
-                    vector_copy(hills[hillCount].cuboid.matrix.v0, cub->matrix.v0);
-                    vector_copy(hills[hillCount].cuboid.matrix.v1, cub->matrix.v1);
-                    vector_copy(hills[hillCount].cuboid.matrix.v2, cub->matrix.v2);
-                    vector_copy(hills[hillCount].cuboid.pos, cub->pos);
-                    vector_copy(hills[hillCount].cuboid.rot, cub->rot);
-                    hills[hillCount].cuboid.imatrix = cub->imatrix;
-                    hills[hillCount].radiusX = rx;
-                    hills[hillCount].radiusY = ry;
-                    float diff = rx - ry;
-                    if (diff < 0) diff = -diff;
-                    hills[hillCount].isCircle = diff < 0.1f;
-                    kothApplyScaleToHill(&hills[hillCount]);
-                    hills[hillCount].moby = NULL;
-                    hills[hillCount].preferRotYaw = 0;
-                    kothComputeHillAxes(&hills[hillCount]);
-                    hills[hillCount].scroll = 0;
-                    hills[hillCount].drawAtMidpoint = 0;
-                    hills[hillCount].drawMoby = mobySpawn(0x1c0d, 0);
-                    if (hills[hillCount].drawMoby) {
-                        vector_copy(hills[hillCount].drawMoby->position, hills[hillCount].position);
-                        hills[hillCount].drawMoby->updateDist = -1;
-                        hills[hillCount].drawMoby->drawn = 1;
-                    hills[hillCount].drawMoby->alpha = 0;
-                    hills[hillCount].drawMoby->drawDist = 0x00;
-                    hills[hillCount].drawMoby->pUpdate = NULL; // set later
-                }
-#ifdef KOTH_DEBUG
-                KOTH_LOG("[KOTH][DBG] hill[%d] source=vanilla mapId=%d pos=(%d,%d,%d)\n",
-                         hillCount, mapId,
-                         (int)hills[hillCount].position[0], (int)hills[hillCount].position[1], (int)hills[hillCount].position[2]);
-#endif
-                ++hillCount;
-            }
-            if (hillCount > 0)
-                source = 3;
-        }
-    }
-
-    Moby* moby = mobyListGetStart();
-    Moby* mobyEnd = mobyListGetEnd();
-    int foundCustom = 0;
-    if (source != 3) {
-    while (moby < mobyEnd && hillCount < KOTH_MAX_HILLS) {
-        if (moby->oClass == KOTH_OCLASS_CUSTOM) {
-            // One custom hill moby defines multiple cuboids; emit a hill per valid cuboid. (OCLASS 3000) 
-//TODO we may want to scale the hill based off of the cuboid size (and other transformations?) 
-            if (moby->pVar) {
-                KothCustomHillPVar_t *hp = (KothCustomHillPVar_t *)moby->pVar;
-                int spCount = spawnPointGetCount();
-                int c;
-                for (c = 0; c < KOTH_MAX_CUSTOM_CUBOIDS && hillCount < KOTH_MAX_HILLS; ++c) {
-                    int idx = hp->cuboidRefs[c];
-                    if (idx < 0 || idx >= spCount)
-                        continue;
-                    Cuboid *cub = spawnPointGet(idx);
-                    if (!cub)
-                        continue;
-
-                    foundCustom = 1;
-                    vector_copy(hills[hillCount].position, cub->pos);
-                    hills[hillCount].position[3] = 1;
-                    // Copy full cuboid so we can derive draw/score inputs uniformly.
-                    vector_copy(hills[hillCount].cuboid.matrix.v0, cub->matrix.v0);
-                    vector_copy(hills[hillCount].cuboid.matrix.v1, cub->matrix.v1);
-                    vector_copy(hills[hillCount].cuboid.matrix.v2, cub->matrix.v2);
-                    vector_copy(hills[hillCount].cuboid.pos, cub->pos);
-                    vector_copy(hills[hillCount].cuboid.rot, cub->rot);
-                    hills[hillCount].cuboid.imatrix = cub->imatrix;
-                    hills[hillCount].isCircle = 0;
-
-                    // Derive radii from cuboid scale (basis vector lengths).
-                    // Custom maps author scale as full width; do not halve here.
-                    hills[hillCount].radiusX = vector_length(cub->matrix.v0) * KOTH_CUBOID_SCALE;
-                    hills[hillCount].radiusY = vector_length(cub->matrix.v1) * KOTH_CUBOID_SCALE;
-                    if (hills[hillCount].radiusX <= 0) hills[hillCount].radiusX = KOTH_RING_RADIUS;
-                    if (hills[hillCount].radiusY <= 0) hills[hillCount].radiusY = KOTH_RING_RADIUS;
-                    // Choose circle when axes are effectively equal.
-                    float diff = hills[hillCount].radiusX - hills[hillCount].radiusY;
-                    if (diff < 0) diff = -diff;
-                    hills[hillCount].isCircle = diff < 0.1f;
-                    kothApplyScaleToHill(&hills[hillCount]);
-                    hills[hillCount].moby = moby;
-                    hills[hillCount].preferRotYaw = 1;
-                    kothComputeHillAxes(&hills[hillCount]);
-                    hills[hillCount].scroll = 0;
-                    hills[hillCount].drawAtMidpoint = 0;
-                    if (hills[hillCount].radiusX <= 0) hills[hillCount].radiusX = KOTH_RING_RADIUS;
-                    if (hills[hillCount].radiusY <= 0) hills[hillCount].radiusY = KOTH_RING_RADIUS;
-                    hills[hillCount].drawMoby = mobySpawn(0x1c0d, 0);
-                    if (hills[hillCount].drawMoby) {
-                        vector_copy(hills[hillCount].drawMoby->position, hills[hillCount].position);
-                        hills[hillCount].drawMoby->updateDist = -1;
-                        hills[hillCount].drawMoby->drawn = 1;
-                        hills[hillCount].drawMoby->alpha = 0;
-                        hills[hillCount].drawMoby->drawDist = 0x00;
-                        hills[hillCount].drawMoby->pUpdate = NULL; // set later
-#ifdef KOTH_DEBUG
-                    } else {
-                        KOTH_LOG("[KOTH][DBG] failed to spawn draw moby for custom hill cuboid=%d\n", idx);
-#endif
-                    }
-#ifdef KOTH_DEBUG
-                    KOTH_LOG("[KOTH][DBG] hill[%d] source=custom mobyIdx=0x%04X pos=(%d,%d,%d) cuboid=%d\n",
-                             hillCount, moby->oClass,
-                             (int)hills[hillCount].position[0], (int)hills[hillCount].position[1], (int)hills[hillCount].position[2], idx);
-#endif
-                    ++hillCount;
-                }
-            }
-        }
-        ++moby;
-    }
-    }
-
-    // If no custom hills found, fall back to siege nodes.
-    if (source != 3 && !foundCustom) {
-        moby = mobyListGetStart();
-        mobyEnd = mobyListGetEnd();
-        while (moby < mobyEnd && hillCount < KOTH_MAX_HILLS) {
-            if (moby->oClass == MOBY_ID_SIEGE_NODE) {
-#if KOTH_SIEGE_USE_BOLT_CRANK
-                // Prefer the bolt crank attached to this node (pVar + 0x3c) for positioning.
-                int usedCrank = 0;
-                if (moby->pVar) {
-                    int crankIdx = *(int*)(moby->pVar + 0x3c);
-                    Moby *listStart = mobyListGetStart();
-                    Moby *listEnd = mobyListGetEnd();
-                    Moby *crank = listStart + crankIdx;
-                    if (crank >= listStart && crank < listEnd && crank->oClass == MOBY_ID_BOLT_CRANK) {
-                        vector_copy(hills[hillCount].position, crank->position);
-                        hills[hillCount].position[3] = 1;
-                        usedCrank = 1;
-#ifdef KOTH_DEBUG
-                        KOTH_LOG("[KOTH][DBG] siege hill using bolt crank idx=%d pos=(%d,%d,%d)\n",
-                                 crankIdx, (int)hills[hillCount].position[0], (int)hills[hillCount].position[1], (int)hills[hillCount].position[2]);
-#endif
-                    }
-                }
-                if (!usedCrank) {
-                    vector_copy(hills[hillCount].position, moby->position);
-                    hills[hillCount].position[3] = 1;
-#ifdef KOTH_DEBUG
-                    KOTH_LOG("[KOTH][DBG] siege hill using node pos=(%d,%d,%d)\n",
-                             (int)hills[hillCount].position[0], (int)hills[hillCount].position[1], (int)hills[hillCount].position[2]);
-#endif
-                }
-#else
-                vector_copy(hills[hillCount].position, moby->position);
-                hills[hillCount].position[3] = 1;
-#endif
-                hills[hillCount].isCircle = 1;
-                hills[hillCount].radiusX = KOTH_RING_RADIUS;
-                hills[hillCount].radiusY = KOTH_RING_RADIUS;
-                kothApplyScaleToHill(&hills[hillCount]);
-                hills[hillCount].preferRotYaw = 0;
-                kothComputeHillAxes(&hills[hillCount]);
-                hills[hillCount].drawAtMidpoint = 0;
-#ifdef KOTH_DEBUG
-                KOTH_LOG("[KOTH][DBG] hill[%d] source=siege pos=(%d,%d,%d) radius=%d\n",
-                         hillCount,
-                         (int)hills[hillCount].position[0], (int)hills[hillCount].position[1], (int)hills[hillCount].position[2],
-                         (int)hills[hillCount].radiusX);
-                KOTH_LOGVEC("[KOTH][DBG] siege cuboid v0", hills[hillCount].cuboid.matrix.v0);
-                KOTH_LOGVEC("[KOTH][DBG] siege cuboid v1", hills[hillCount].cuboid.matrix.v1);
-                KOTH_LOGVEC("[KOTH][DBG] siege cuboid v2", hills[hillCount].cuboid.matrix.v2);
-                KOTH_LOGVEC("[KOTH][DBG] siege cuboid pos", hills[hillCount].cuboid.pos);
-                KOTH_LOGVEC("[KOTH][DBG] siege cuboid rot", hills[hillCount].cuboid.rot);
-#endif
-                hills[hillCount].moby = moby;
-                hills[hillCount].scroll = 0;
-                hills[hillCount].drawMoby = mobySpawn(0x1c0d, 0);
-                if (hills[hillCount].drawMoby) {
-                    vector_copy(hills[hillCount].drawMoby->position, hills[hillCount].position);
-                    hills[hillCount].drawMoby->updateDist = -1;
-                    hills[hillCount].drawMoby->drawn = 1;
-                    hills[hillCount].drawMoby->alpha = 0;
-                    hills[hillCount].drawMoby->drawDist = 0x00;
-                    hills[hillCount].drawMoby->pUpdate = NULL; // set later
-#ifdef KOTH_DEBUG
-                } else {
-                    KOTH_LOG("[KOTH][DBG] failed to spawn draw moby for siege hill moby=0x%04X\n", moby->oClass);
-#endif
-                }
-#ifdef KOTH_DEBUG
-                KOTH_LOG("[KOTH][DBG] hill[%d] source=siege pos=(%d,%d,%d) radius=%d\n",
-                         hillCount, (int)hills[hillCount].position[0], (int)hills[hillCount].position[1], (int)hills[hillCount].position[2],
-                         (int)hills[hillCount].radiusX);
-                KOTH_LOGVEC("[KOTH][DBG] siege cuboid v0", hills[hillCount].cuboid.matrix.v0);
-                KOTH_LOGVEC("[KOTH][DBG] siege cuboid v1", hills[hillCount].cuboid.matrix.v1);
-                KOTH_LOGVEC("[KOTH][DBG] siege cuboid v2", hills[hillCount].cuboid.matrix.v2);
-                KOTH_LOGVEC("[KOTH][DBG] siege cuboid pos", hills[hillCount].cuboid.pos);
-                KOTH_LOGVEC("[KOTH][DBG] siege cuboid rot", hills[hillCount].cuboid.rot);
-#endif
-                ++hillCount;
-            }
-            ++moby;
-        }
-    }
-    if (source == 0) {
-        if (foundCustom)
-            source = 1;
-        else if (hillCount > 0)
-            source = 2;
-    }
-
-    // If we didn't find any hills yet (e.g., moby list not populated), try again on the next tick.
-    if (hillCount <= 0)
-        return;
-
+	if (initialized)
+		return;
+	getHillCuboids(isCustomMap, kothAddHill, &hillClass);
+	if (!hillCount)
+		return;
 #ifdef KOTH_RANDOM_ORDER
-    hillOrderCount = hillCount;
-    int i;
-    for (i = 0; i < hillCount; ++i)
-        hillOrder[i] = i;
-    // deterministic Fisher-Yates shuffle
-    hillOrderSeed = kothConfig ? (u32)kothConfig->grSeed : 1;
-    if (!hillOrderSeed)
-        hillOrderSeed = 1;
-    for (i = hillCount - 1; i > 0; --i) {
-        int j = kothRandRange(&hillOrderSeed, 0, i + 1);
-        int tmp = hillOrder[i];
-        hillOrder[i] = hillOrder[j];
-        hillOrder[j] = tmp;
-    }
+	int i;
+	hillOrderCount = hillCount;
+	u32 hillOrderSeed = kothConfig ? (u32)kothConfig->grSeed : 1;
+	if (!hillOrderSeed)
+		hillOrderSeed = 1;
+	for (i = 0; i < hillCount; ++i)
+		hillOrder[i] = i;
+	for (i = hillCount - 1; i > 0; --i) {
+		int j = kothRandRange(&hillOrderSeed, 0, i + 1);
+		int temp = hillOrder[i];
+		hillOrder[i] = hillOrder[j];
+		hillOrder[j] = temp;
+	}
 #endif
-
-    initialized = 1;
-#ifdef KOTH_DEBUG
-    const char *sourceStr = "unknown";
-    if (source == 1) sourceStr = "custom";
-    else if (source == 2) sourceStr = "siege";
-    else if (source == 3) sourceStr = "vanilla";
-    KOTH_LOG("[KOTH][DBG] hills initialized count=%d source=%s\n", hillCount, sourceStr);
-#endif
+	initialized = 1;
 }
 
-static int playerInsideHill(Player *player)
+static int kothHillContains(int index, Player* player)
 {
-    if (!player)
-        return 0;
+	VECTOR delta;
+	float x, z, y;
+	if (!player || index < 0 || index >= hillCount)
+		return 0;
+	kothHill_t* hill = &hills[index];
+	vector_subtract(delta, player->playerPosition, hill->position);
+	x = vector_innerproduct_unscaled(delta, hill->inverseX);
+	z = vector_innerproduct_unscaled(delta, hill->inverseZ);
+	y = vector_innerproduct_unscaled(delta, hill->inverseUp);
+	if (y < -1.25f || y > hill->height + 6)
+		return 0;
+	int isCircle = hill->isCircle;
+#ifdef KOTH_DEBUG_HILLS
+	isCircle = kothDebugShape(isCircle);
+#endif
+	if (isCircle) {
+		x /= hill->footprintRx * KOTH_SCORE_MARGIN_CIRCLE;
+		z /= hill->footprintRy * KOTH_SCORE_MARGIN_CIRCLE;
+		if (x * x + z * z > 1)
+			return 0;
+	} else if (fabsf(x) > hill->footprintRx || fabsf(z) > hill->footprintRy) {
+		return 0;
+	}
+	return 1;
+}
 
-    int activeIdx = kothGetActiveHillIndex();
-    if (activeIdx < 0 || activeIdx >= hillCount)
-        return 0;
+static int playerInsideHill(Player* player)
+{
+	return kothHillContains(kothGetActiveHillIndex(), player);
+}
 
-    // Build normalized axes from the cuboid basis (fallback to inverse if needed).
-    if (!hills[activeIdx].axesComputed)
-        kothComputeHillAxes(&hills[activeIdx]);
+static void kothUpdateRoster(void)
+{
+	GameSettings* settings = gameGetSettings();
+	int i;
+	if (!settings)
+		return;
+	for (i = 0; i < GAME_MAX_PLAYERS; ++i) {
+		int client = settings->PlayerClients[i];
+		int account = client >= 0 ? settings->PlayerAccountIds[i] : -1;
+		if (!scoreRosterReady || scoreClients[i] != client || scoreAccounts[i] != account) {
+			kothScores[i] = 0;
+			kothInvalidateScoreboardCache();
+		}
+		scoreClients[i] = client;
+		scoreAccounts[i] = account;
+		scoreTeams[i] = client >= 0 ? settings->PlayerTeams[i] : -1;
+	}
+	scoreRosterReady = 1;
+}
 
-    float rx = hills[activeIdx].footprintRx;
-    float ry = hills[activeIdx].footprintRy;
-    if (rx <= 0) rx = KOTH_RING_RADIUS * hillScale;
-    if (ry <= 0) ry = KOTH_RING_RADIUS * hillScale;
-    float hz = hills[activeIdx].halfHeight * 2.0f;
-    if (hz <= 0)
-        hz = (KOTH_RING_HEIGHT * KOTH_RING_HEIGHT_SCALE * 0.5f);
-    float ringHeight = hz * 2.0f;
-    float baseNudge = 0.0f;
-
-    // Anchor scoring to the same base plane as rendering.
-    VECTOR baseCenter;
-    vector_copy(baseCenter, hills[activeIdx].position);
-    VECTOR upOffset;
-    vector_scale(upOffset, hills[activeIdx].axisUp, hz + baseNudge);
-    vector_subtract(baseCenter, baseCenter, upOffset);
-
-    VECTOR delta;
-    vector_subtract(delta, player->playerPosition, baseCenter);
-
-    float projX = vector_innerproduct_unscaled(delta, hills[activeIdx].axisX);
-    float projY = vector_innerproduct_unscaled(delta, hills[activeIdx].axisY);
-    float projZ = vector_innerproduct_unscaled(delta, hills[activeIdx].axisUp);
-    if (projZ < -0.1f || projZ > ringHeight)
-        return 0;
-
-    if (hills[activeIdx].isCircle) {
-        float radius = rx * KOTH_SCORE_MARGIN_CIRCLE;
-        float sqrDist = (projX * projX) + (projY * projY);
-        return sqrDist <= (radius * radius);
-    }
-
-    float dx = fabsf(projX);
-    float dy = fabsf(projY);
-    return dx <= rx && dy <= ry;
+static void kothSetScore(int index, int score)
+{
+	if (!kothValidPlayerIdx(index) || score <= kothScores[index])
+		return;
+	int team = scoreTeams[index];
+	if (gameAmIHost() && team >= 0 && team < TEAM_MAX)
+		kothTeamScores[team] += score - kothScores[index];
+	kothScores[index] = score;
+	kothInvalidateScoreboardCache();
 }
 
 static void broadcastScore(int playerIdx)
@@ -1388,20 +529,22 @@ static void broadcastScore(int playerIdx)
     if (!connection)
         return;
 
-    KothScoreUpdate_t msg;
+    kothScoreUpdate_t msg;
     msg.PlayerIdx = (char)playerIdx;
-    msg.Score = (short)kothScores[playerIdx];
-    msg.Padding = 0;
+    msg.Team = scoreTeams[playerIdx];
+	msg.Reserved = 0;
+	msg.Score = kothScores[playerIdx];
+	msg.AccountId = scoreAccounts[playerIdx];
+	msg.ClientId = scoreClients[playerIdx];
 
     netBroadcastCustomAppMessage(connection, CUSTOM_MSG_ID_KOTH_SCORE_UPDATE, sizeof(msg), &msg);
-    lastBroadcastScore[playerIdx] = kothScores[playerIdx];
 }
 
-static void kothAwardHillScoreForLocals(Player **players)
+static void kothAwardHillScoreForLocals(void)
 {
     int i;
     for (i = 0; i < GAME_MAX_PLAYERS; ++i) {
-        Player *p = players[i];
+        Player *p = playerGetFromSlot(i);
         if (!p || playerIsDead(p) || p->vehicle || !p->isLocal)
             continue;
 
@@ -1410,9 +553,8 @@ static void kothAwardHillScoreForLocals(Player **players)
             continue;
 
         if (playerInsideHill(p)) {
-            ++kothScores[playerIdx];
-            if (kothScores[playerIdx] != lastBroadcastScore[playerIdx])
-                broadcastScore(playerIdx);
+            kothSetScore(playerIdx, kothScores[playerIdx] + 1);
+            broadcastScore(playerIdx);
         }
     }
 }
@@ -1435,10 +577,9 @@ static void kothScanHillOccupants(KothOccupancyResult_t *out, int accumulateColo
     out->accumR = out->accumG = out->accumB = 0;
 
     int teamsMode = kothUseTeams();
-    Player **players = playerGetAll();
     int i;
     for (i = 0; i < GAME_MAX_PLAYERS; ++i) {
-        Player *p = players[i];
+        Player *p = playerGetFromSlot(i);
         if (!p || playerIsDead(p) || p->vehicle)
             continue;
         if (!playerInsideHill(p))
@@ -1479,7 +620,6 @@ static void kothScanHillOccupants(KothOccupancyResult_t *out, int accumulateColo
 
 static void updateScores(void)
 {
-    Player **players = playerGetAll();
 
     // Optional host-owned flat team rate: award exactly one tick per team regardless of stacked teammates.
     if (kothPointStacking && kothUseTeams()) {
@@ -1498,18 +638,16 @@ static void updateScores(void)
             if (occ.occupantTeam < 0 || scorerIdx < 0)
                 return;
 
-            ++kothScores[scorerIdx];
-            if (kothScores[scorerIdx] != lastBroadcastScore[scorerIdx])
-                broadcastScore(scorerIdx);
+            kothSetScore(scorerIdx, kothScores[scorerIdx] + 1);
+            broadcastScore(scorerIdx);
         } else {
             // Contested scoring allowed: award one tick per team with at least one occupant.
             int teamScorer[TEAM_MAX];
             memset(teamScorer, 0xFF, sizeof(teamScorer));
 
-            Player **players = playerGetAll();
-            int i;
+			int i;
             for (i = 0; i < GAME_MAX_PLAYERS; ++i) {
-                Player *p = players[i];
+                Player *p = playerGetFromSlot(i);
                 if (!p || playerIsDead(p) || p->vehicle)
                     continue;
                 if (!playerInsideHill(p))
@@ -1528,9 +666,8 @@ static void updateScores(void)
                 int scorerIdx = teamScorer[i];
                 if (scorerIdx < 0)
                     continue;
-                ++kothScores[scorerIdx];
-                if (kothScores[scorerIdx] != lastBroadcastScore[scorerIdx])
-                    broadcastScore(scorerIdx);
+                kothSetScore(scorerIdx, kothScores[scorerIdx] + 1);
+                broadcastScore(scorerIdx);
             }
         }
         return;
@@ -1538,7 +675,7 @@ static void updateScores(void)
 
     // Fast path: legacy behavior when contested scoring is disabled.
     if (!kothContestedStopsScore) {
-        kothAwardHillScoreForLocals(players);
+        kothAwardHillScoreForLocals();
         return;
     }
 
@@ -1547,7 +684,7 @@ static void updateScores(void)
         return;
 
     // Award points to locals only when uncontested.
-    kothAwardHillScoreForLocals(players);
+    kothAwardHillScoreForLocals();
 }
 
 static int kothGetScoreLimit(void)
@@ -1571,7 +708,8 @@ static int kothGetHillDurationMs(void)
         TIME_SECOND * 120,
         TIME_SECOND * 180,
         TIME_SECOND * 240,
-        TIME_SECOND * 300
+        TIME_SECOND * 300,
+		0 // Fixed at the first authored hill.
     };
 
     int idx = kothConfig ? (int)kothConfig->grKothHillDuration : 0;
@@ -1596,15 +734,14 @@ static int kothFindLeader(int *outScore, int *outTie)
     if (useTeams) {
         int teamScores[TEAM_MAX];
         char teamSeen[TEAM_MAX];
-        memset(teamScores, 0, sizeof(teamScores));
+        memcpy(teamScores, kothTeamScores, sizeof(teamScores));
         memset(teamSeen, 0, sizeof(teamSeen));
         int teamKills[TEAM_MAX];
         memset(teamKills, 0, sizeof(teamKills));
 
-        Player **players = playerGetAll();
         int i;
         for (i = 0; i < GAME_MAX_PLAYERS; ++i) {
-            Player *p = players[i];
+            Player *p = playerGetFromSlot(i);
             if (!p)
                 continue;
             int playerIdx = p->mpIndex;
@@ -1614,13 +751,13 @@ static int kothFindLeader(int *outScore, int *outTie)
             if (team < 0 || team >= TEAM_MAX)
                 continue;
             teamSeen[team] = 1;
-            teamScores[team] += kothScores[playerIdx];
+
             teamKills[team] += gd ? gd->playerStats.frag[playerIdx].kills : 0;
         }
 
         int t;
         for (t = 0; t < TEAM_MAX; ++t) {
-            if (!teamSeen[t])
+            if (!teamSeen[t] && !teamScores[t])
                 continue;
             int score = teamScores[t];
             if (leaderIdx < 0 || score > leaderScore) {
@@ -1635,19 +772,16 @@ static int kothFindLeader(int *outScore, int *outTie)
                     isTie = 0;
                 } else if (teamKills[t] == teamKills[leaderIdx]) {
                     isTie = 1;
-                } else {
-                    isTie = 1;
                 }
             }
         }
     } else {
-        Player **players = playerGetAll();
-        char seen[GAME_MAX_PLAYERS];
+            char seen[GAME_MAX_PLAYERS];
         int i;
 
         memset(seen, 0, sizeof(seen));
         for (i = 0; i < GAME_MAX_PLAYERS; ++i) {
-            Player *p = players[i];
+            Player *p = playerGetFromSlot(i);
             if (!p)
                 continue;
 
@@ -1674,8 +808,6 @@ static int kothFindLeader(int *outScore, int *outTie)
                     leaderScore = score;
                     isTie = 0;
                 } else if (kills == leaderKills) {
-                    isTie = 1;
-                } else {
                     isTie = 1;
                 }
             }
@@ -1729,7 +861,7 @@ static void runGameEnd(int reason)
      * Hooked gameEnd callsite: run custom logic once, then forward to the real gameEnd.
      */
     int forwardReason = reason;
-#ifdef KOTH_DEBUG
+#if KOTH_DEBUG
     GameData *gd = gameGetData();
     int timeNow = gameGetTime();
     int timeStart = gd ? gd->timeStart : -1;
@@ -1784,7 +916,7 @@ static void kothCheckVictory(void)
         static int lastTimerDebugSec = -1;
         int nowSec = now / 1000;
         if (timeLeft <= 2000 && nowSec != lastTimerDebugSec) {
-#ifdef KOTH_DEBUG
+#if KOTH_DEBUG
             KOTH_LOG("[KOTH][DBG] timer expire check timeNow=%d timeStart=%d timeEndRaw=%d resolvedEnd=%d timeLeft=%d leaderIdx=%d leaderScore=%d isTie=%d\n", now, timeStart, timeEndRaw, resolvedEnd, timeLeft, leaderIdx, leaderScore, isTie);
             lastTimerDebugSec = nowSec;
             // Dump scoreboard snapshot to verify host view of scores and teams.
@@ -1940,13 +1072,12 @@ static void kothRefreshScoreboardCache(GameSettings *s, GameOptions *o, int maxS
 
         int teamScores[TEAM_MAX];
         char teamSeen[TEAM_MAX];
-        memset(teamScores, 0, sizeof(teamScores));
+        memcpy(teamScores, kothTeamScores, sizeof(teamScores));
         memset(teamSeen, 0, sizeof(teamSeen));
 
-        Player **players = playerGetAll();
         int i;
         for (i = 0; i < GAME_MAX_PLAYERS; ++i) {
-            Player *p = players[i];
+            Player *p = playerGetFromSlot(i);
             if (!p)
                 continue;
             int playerIdx = p->mpIndex;
@@ -1956,12 +1087,12 @@ static void kothRefreshScoreboardCache(GameSettings *s, GameOptions *o, int maxS
             if (team < 0 || team >= TEAM_MAX)
                 continue;
             teamSeen[team] = 1;
-            teamScores[team] += scores[playerIdx];
+
         }
 
         int t;
         for (t = 0; t < TEAM_MAX && numRows < maxRows; ++t) {
-            if (!teamSeen[t])
+            if (!teamSeen[t] && !teamScores[t])
                 continue;
             rows[numRows].team = t;
             rows[numRows].score = teamScores[t];
@@ -1972,10 +1103,9 @@ static void kothRefreshScoreboardCache(GameSettings *s, GameOptions *o, int maxS
 
         char seen[GAME_MAX_PLAYERS];
         memset(seen, 0, sizeof(seen));
-        Player **players = playerGetAll();
         int i;
         for (i = 0; i < GAME_MAX_PLAYERS && numRows < maxRows; ++i) {
-            Player *p = players[i];
+            Player *p = playerGetFromSlot(i);
             if (!p)
                 continue;
             int idx = p->mpIndex;
@@ -2020,254 +1150,166 @@ static void kothRefreshScoreboardCache(GameSettings *s, GameOptions *o, int maxS
     kothHudCache.lastScoreboardRefreshSecond = nowSecond;
 }
 
-static void drawHillAt(const KothHill_t *hill, VECTOR center, u32 color, float *scroll, float radiusX, float radiusZ, int isCircle, float cosYaw, float sinYaw, int drawAtMidpoint)
+/*
+ * NAME : kothGetHillDrawColor
+ * DESCRIPTION : Choose the active or debug hill color.
+ * NOTES :
+ * ARGS : index
+ * RETURN : RGB color.
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
+static u32 kothGetHillDrawColor(int index)
 {
-    const int MAX_SEGMENTS = 64;
-    const int MIN_SEGMENTS = 8;
-#define KOTH_USE_STRIP 1
-    /*
-     * Disabled crash-hardening clamp: hill extents are static and should be
-     * valid after startup scanning, so keep the original lightweight fallback.
-     */
-    // const float defaultRadius = KOTH_RING_RADIUS * (hillScale > 0.0f ? hillScale : 1.0f);
-    // radiusX = kothSanitizeExtent(radiusX, defaultRadius, 128.0f);
-    // radiusZ = kothSanitizeExtent(radiusZ, defaultRadius, 128.0f);
-    if (radiusX <= 0) radiusX = KOTH_RING_RADIUS;
-    if (radiusZ <= 0) radiusZ = KOTH_RING_RADIUS;
-    VECTOR tempRight, tempUp, halfX, halfZ, vRadius;
-
-    // Use the original raw cuboid basis here. The extra axis sanity/fallback
-    // logic is kept commented out below in case crash triage points back here.
-    VECTOR axisX = {1,0,0,0};
-    VECTOR axisZ = {0,1,0,0};
-    VECTOR axisUp = {0,0,1,0};
-    if (hill) {
-        // if (!hill->axesComputed)
-        //     kothComputeHillAxes((KothHill_t*)hill);
-        // if (kothVectorIsSane(hill->axisX))
-        //     vector_copy(axisX, hill->axisX);
-        // if (kothVectorIsSane(hill->axisY))
-        //     vector_copy(axisZ, hill->axisY);
-        // if (kothVectorIsSane(hill->axisUp))
-        //     vector_copy(axisUp, hill->axisUp);
-        vector_copy(axisX, hill->cuboid.matrix.v0);
-        vector_copy(axisZ, hill->cuboid.matrix.v1);
-        vector_copy(axisUp, hill->cuboid.matrix.v2);
-    }
-    float lenX = vector_length(axisX);
-    float lenZ = vector_length(axisZ);
-    float lenUp = vector_length(axisUp);
-    if (lenX > 0.0001f) vector_scale(axisX, axisX, 1.0f / lenX); else vector_copy(axisX, (VECTOR){1,0,0,0});
-    if (lenZ > 0.0001f) vector_scale(axisZ, axisZ, 1.0f / lenZ); else vector_copy(axisZ, (VECTOR){0,1,0,0});
-    if (lenUp > 0.0001f) vector_scale(axisUp, axisUp, 1.0f / lenUp); else vector_copy(axisUp, (VECTOR){0,0,1,0});
-
-    vector_scale(halfX, axisX, radiusX);
-    vector_scale(halfZ, axisZ, radiusZ);
-    float fRadius = vector_length(halfX);
-
-    // Use cuboid-derived half-height; apply a modest scale to better span base-to-top while anchored.
-    float halfHeight = hill ? (hill->halfHeight * 2.0f) : 0.0f;
-    /*
-     * Disabled crash-hardening clamp: half-height is derived from static hill
-     * data and should already be valid when hills are initialized.
-     */
-    // if (!kothFloatIsSane(halfHeight) || halfHeight <= 0)
-    //     halfHeight = (KOTH_RING_HEIGHT * KOTH_RING_HEIGHT_SCALE * 0.5f);
-    // halfHeight = clampf(halfHeight, 0.5f, 64.0f);
-    if (halfHeight <= 0)
-        halfHeight = (KOTH_RING_HEIGHT * KOTH_RING_HEIGHT_SCALE * 0.5f);
-    float ringHeight = halfHeight * 2.0f;
-    float baseNudge = 0.0f;
-    VECTOR baseCenter, topCenter;
-    if (drawAtMidpoint) {
-        VECTOR upOffset;
-        vector_scale(upOffset, axisUp, halfHeight);
-        vector_subtract(baseCenter, center, upOffset);
-        vector_add(topCenter, center, upOffset);
-    } else {
-        VECTOR upOffset;
-        vector_scale(upOffset, axisUp, halfHeight);
-        vector_subtract(baseCenter, center, upOffset);
-        vector_add(topCenter, baseCenter, upOffset);
-        vector_add(topCenter, topCenter, upOffset);
-    }
-    VECTOR upVec;
-    vector_subtract(upVec, topCenter, baseCenter); // full height vector
-    /*
-     * Disabled crash-hardening bailout: this was only here to skip rendering
-     * if the assembled hill vectors looked malformed at runtime.
-     */
-    // if (!kothVectorIsSane(baseCenter) || !kothVectorIsSane(upVec) || !kothVectorIsSane(halfX) || !kothVectorIsSane(halfZ))
-    //     return;
-    // TODO: if floor Z-fighting occurs, consider reintroducing a small offset (previously -5% of ringHeight).
-    float floorOffsetZ = 0.0f;
-
-    float segmentSize = 1.0f;
-    int segments = (int)((2 * MATH_PI * fRadius) / segmentSize);
-    segments = (int)clampf((float)segments, (float)MIN_SEGMENTS, (float)MAX_SEGMENTS);
-    float thetaStep = 2 * MATH_PI / (float)segments;
-
-    // vec3 positions[(MAX_SEGMENTS + 1) * 2];
-    // u32 colors[(MAX_SEGMENTS + 1) * 2];
-    // UV_t uvs[(MAX_SEGMENTS + 1) * 2];
-    // // Paranoia: clear buffers so unused slots can't leak stale data if segment count changes.
-    // memset(positions, 0, sizeof(positions));
-    // memset(colors, 0, sizeof(colors));
-    // memset(uvs, 0, sizeof(uvs));
-
-    float fadeScale = kothGetBlinkScale();
-
-    int alphaNear = (int)(kothAlphaNearBase * KOTH_RING_ALPHA_SCALE);
-    if (alphaNear > 0xFF) alphaNear = 0xFF;
-    int alphaFar = (int)(kothAlphaFarBase * KOTH_RING_ALPHA_SCALE);
-    if (alphaFar > 0xFF) alphaFar = 0xFF;
-    alphaNear = (int)(alphaNear * fadeScale);
-    alphaFar = (int)(alphaFar * fadeScale);
-    if (alphaNear > 0xFF) alphaNear = 0xFF;
-    if (alphaFar > 0xFF) alphaFar = 0xFF;
-
-    u32 baseRgb = color & 0x00FFFFFF;
-
-#if KOTH_USE_STRIP
-    if (isCircle) {
-        // Quad-per-segment along the arc (manual rotation instead of Rodrigues).
-        vector_copy(vRadius, halfX);
-        float cosStep = cosf(thetaStep);
-        float sinStep = sinf(thetaStep);
-        QuadDef quad;
-        gfxSetupEffectTex(&quad, kothRingWallFx, 0, 0x80);
-        // u = 0 at current angle, u = 1 at next; v scrolls vertically.
-        quad.uv[0] = (UV_t){0, -*scroll};
-        quad.uv[1] = (UV_t){0, 1.0f - *scroll};
-        quad.uv[2] = (UV_t){1, -*scroll};
-        quad.uv[3] = (UV_t){1, 1.0f - *scroll};
-        // Fade top vs. bottom.
-        quad.rgba[0] = quad.rgba[2] = (alphaNear << 24) | baseRgb;
-        quad.rgba[1] = quad.rgba[3] = (alphaFar << 24) | baseRgb;
-
-        int i;
-        for (i = 0; i < segments; ++i) {
-            VECTOR nextRadius = {
-                (vRadius[0] * cosStep) - (vRadius[1] * sinStep),
-                (vRadius[0] * sinStep) + (vRadius[1] * cosStep),
-                vRadius[2],
-                0
-            };
-
-            VECTOR currCenter, nextCenter;
-            vector_add(currCenter, baseCenter, vRadius);
-            vector_add(nextCenter, baseCenter, nextRadius);
-
-            // top current
-            vector_add(quad.point[0], currCenter, upVec);
-            quad.point[0][3] = 1;
-            // bottom current
-            vector_copy(quad.point[1], currCenter);
-            quad.point[1][3] = 1;
-            // top next
-            vector_add(quad.point[2], nextCenter, upVec);
-            quad.point[2][3] = 1;
-            // bottom next
-            vector_copy(quad.point[3], nextCenter);
-            quad.point[3][3] = 1;
-
-            if (!kothQuadPointsAreSane(quad.point[0], quad.point[1], quad.point[2], quad.point[3]))
-                return;
-            gfxDrawQuad(quad, NULL);
-            vector_copy(vRadius, nextRadius);
-        }
-
-        *scroll += kothScrollStep;
-    } else {
-        // Oriented rectangle walls using cuboid axes.
-        VECTOR corners[4];
-        vector_add(corners[0], baseCenter, (VECTOR){ -halfX[0] - halfZ[0], -halfX[1] - halfZ[1], -halfX[2] - halfZ[2], 0});
-        vector_add(corners[1], baseCenter, (VECTOR){  halfX[0] - halfZ[0],  halfX[1] - halfZ[1],  halfX[2] - halfZ[2], 0});
-        vector_add(corners[2], baseCenter, (VECTOR){  halfX[0] + halfZ[0],  halfX[1] + halfZ[1],  halfX[2] + halfZ[2], 0});
-        vector_add(corners[3], baseCenter, (VECTOR){ -halfX[0] + halfZ[0], -halfX[1] + halfZ[1], -halfX[2] + halfZ[2], 0});
-
-        VECTOR topCorners[4], bottomCorners[4];
-        int i;
-        for (i = 0; i < 4; ++i) {
-            vector_add(topCorners[i], corners[i], upVec);
-            topCorners[i][3] = 1;
-            vector_copy(bottomCorners[i], corners[i]);
-            bottomCorners[i][3] = 1;
-        }
-
-        QuadDef wall;
-        gfxSetupEffectTex(&wall, kothRingWallFx, 0, 0x80);
-        wall.rgba[0] = wall.rgba[1] = (alphaNear << 24) | baseRgb;
-        wall.rgba[2] = wall.rgba[3] = (alphaFar << 24) | baseRgb;
-
-        int faces[4][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}};
-        for (i = 0; i < 4; ++i) {
-            int a = faces[i][0];
-            int b = faces[i][1];
-            // Order points to keep consistent winding for both triangles.
-            vector_copy(wall.point[0], topCorners[a]);
-            vector_copy(wall.point[1], bottomCorners[a]);
-            vector_copy(wall.point[2], topCorners[b]);
-            vector_copy(wall.point[3], bottomCorners[b]);
-            // Vertical scroll to match circle path (u across, v advances; keep top points sharing v).
-            wall.uv[0].x = 0;            wall.uv[0].y = *scroll;         // top A
-            wall.uv[1].x = 0;            wall.uv[1].y = *scroll + 1.0f;  // bottom A
-            wall.uv[2].x = 1.0f;         wall.uv[2].y = *scroll;         // top B
-            wall.uv[3].x = 1.0f;         wall.uv[3].y = *scroll + 1.0f;  // bottom B
-
-            if (!kothQuadPointsAreSane(wall.point[0], wall.point[1], wall.point[2], wall.point[3]))
-                return;
-            gfxDrawQuad(wall, NULL);
-        }
-        *scroll += kothScrollStep;
-    }
-
+#ifdef KOTH_DEBUG_HILLS
+	int slot;
+	for (slot = 0; slot < GAME_MAX_PLAYERS; ++slot) {
+		Player* player = playerGetFromSlot(slot);
+		if (player && !playerIsDead(player) && kothHillContains(index, player))
+			return TEAM_COLORS[player->mpTeam & 7] & 0x00ffffff;
+	}
+	return 0x00ffffff;
+#else
+	return kothGetActiveHillColor() & 0x00ffffff;
 #endif
-
-    // floor quad
-    VECTOR corners[4];
-        vector_add(corners[0], baseCenter, (VECTOR){ -halfX[0] - halfZ[0], -halfX[1] - halfZ[1], -halfX[2] - halfZ[2], 0});
-        vector_add(corners[1], baseCenter, (VECTOR){  halfX[0] - halfZ[0],  halfX[1] - halfZ[1],  halfX[2] - halfZ[2], 0});
-        vector_add(corners[2], baseCenter, (VECTOR){  halfX[0] + halfZ[0],  halfX[1] + halfZ[1],  halfX[2] + halfZ[2], 0});
-        vector_add(corners[3], baseCenter, (VECTOR){ -halfX[0] + halfZ[0], -halfX[1] + halfZ[1], -halfX[2] + halfZ[2], 0});
-    int c;
-    for (c = 0; c < 4; ++c) {
-        corners[c][0] += axisUp[0] * floorOffsetZ;
-        corners[c][1] += axisUp[1] * floorOffsetZ;
-        corners[c][2] += axisUp[2] * floorOffsetZ;
-        corners[c][3] = 0;
-    }
-
-    QuadDef floorQuad;
-    // gfxSetupEffectTex(&floorQuad, isCircle ? FX_CIRLCE_NO_FADED_EDGE : FX_SQUARE_FLAT_1, 0, 0x80);
-    gfxSetupEffectTex(&floorQuad, FX_CIRLCE_NO_FADED_EDGE, 0, 0x80);
-    floorQuad.uv[0] = (UV_t){0, 0};
-    floorQuad.uv[1] = (UV_t){0, 1};
-    floorQuad.uv[2] = (UV_t){1, 0};
-    floorQuad.uv[3] = (UV_t){1, 1};
-    int floorAlpha = kothAlphaFloorBase;
-    // Optional: tweak floor tint to push greener (uncomment to apply).
-    // baseRgb = (baseRgb & 0x00FF00FF) | (((baseRgb >> 16) & 0xFF) << 8); // example tweak
-    floorAlpha = (int)(floorAlpha * fadeScale);
-    if (floorAlpha > 0xFF) floorAlpha = 0xFF;
-    floorQuad.rgba[0] = floorQuad.rgba[1] = floorQuad.rgba[2] = floorQuad.rgba[3] = (floorAlpha << 24) | baseRgb;
-    vector_copy(floorQuad.point[0], corners[1]);
-    vector_copy(floorQuad.point[1], corners[0]);
-    vector_copy(floorQuad.point[2], corners[2]);
-    vector_copy(floorQuad.point[3], corners[3]);
-    if (!kothQuadPointsAreSane(floorQuad.point[0], floorQuad.point[1], floorQuad.point[2], floorQuad.point[3]))
-        return;
-    gfxDrawQuad(floorQuad, NULL);
 }
 
-static KothHill_t *kothFindHill(Moby *moby)
+/*
+ * NAME : drawHillFloors
+ * DESCRIPTION : Project hill floors during the native shadow stage.
+ * NOTES : Keep alpha-stencil work ahead of normal effects.
+ * ARGS :
+ * RETURN :
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
+static void drawHillFloors(void)
 {
-    int i;
-    for (i = 0; i < hillCount; ++i) {
-        if (hills[i].moby == moby || hills[i].drawMoby == moby)
-            return &hills[i];
-    }
-    return NULL;
+	int first = kothGetActiveHillIndex();
+	int end = first + 1;
+	int index;
+	if (first < 0)
+		return;
+#ifdef KOTH_DEBUG_HILLS
+	if (kothGetHillDurationMs() > 0) {
+		first = 0;
+		end = hillCount;
+	}
+#endif
+	for (index = first; index < end; ++index) {
+		kothHill_t* hill = &hills[index];
+		VECTOR points[GFX_SHADOW_POLYGON_MAX_POINTS];
+		int isCircle = hill->isCircle;
+#ifdef KOTH_DEBUG_HILLS
+		isCircle = kothDebugShape(isCircle);
+#endif
+		int count = isCircle ? 32 : 4;
+		int i, component;
+		for (i = 0; i < count; ++i) {
+			float x, z;
+			if (isCircle) {
+				float angle = clampAngle(MATH_TAU * i / count);
+				x = cosf(angle);
+				z = sinf(angle);
+			} else {
+				x = i == 0 || i == 3 ? -1 : 1;
+				z = i < 2 ? -1 : 1;
+			}
+			for (component = 0; component < 3; ++component)
+				points[i][component] = hill->position[component] + hill->axisX[component] * hill->footprintRx * x +
+					hill->axisY[component] * hill->footprintRy * z;
+			points[i][3] = 1;
+		}
+		gfxDrawShadowPolygon(points, count, hill->axisUp, 6.0f,
+			((u32)(kothAlphaFloorBase * kothGetBlinkScale()) << 24) | kothGetHillDrawColor(index));
+	}
+}
+
+static void drawHill(Moby* moby)
+{
+	hillVars_t* vars = moby->pVar;
+	if (!vars || vars->index < 0 || vars->index >= hillCount)
+		return;
+	int hillIndex;
+	int firstHill = vars->index;
+	int endHill = firstHill + 1;
+#ifdef KOTH_DEBUG_HILLS
+	if (kothGetHillDurationMs() > 0) {
+		firstHill = 0;
+		endHill = hillCount;
+	}
+#endif
+	for (hillIndex = firstHill; hillIndex < endHill; ++hillIndex) {
+		kothHill_t* hill = &hills[hillIndex];
+		int isCircle = hill->isCircle;
+#ifdef KOTH_DEBUG_HILLS
+		isCircle = kothDebugShape(isCircle);
+#endif
+		vec3 positions[2][130];
+		u32 colors[2][130];
+		UV_t uvs[2][130];
+		VECTOR halfX, halfZ;
+		int segments = isCircle ? clampi((int)(2 * MATH_PI * maxf(hill->footprintRx, hill->footprintRy) / 2), 4, 64) :
+			clampi((int)(hill->footprintRx + hill->footprintRy), 4, 64);
+		int edgeSegments[4];
+		float perimeter = 2 * (hill->footprintRx + hill->footprintRy);
+		edgeSegments[0] = edgeSegments[2] = (int)(hill->footprintRx / perimeter * segments);
+		edgeSegments[1] = edgeSegments[3] = (int)(hill->footprintRy / perimeter * segments);
+		edgeSegments[0] += segments - edgeSegments[0] - edgeSegments[1] - edgeSegments[2] - edgeSegments[3];
+		int i, layer, component;
+		float fade = kothGetBlinkScale();
+		u32 rgb = kothGetHillDrawColor(hillIndex);
+		vector_scale(halfX, hill->axisX, hill->footprintRx);
+		vector_scale(halfZ, hill->axisY, hill->footprintRy);
+		for (i = 0; i <= segments; ++i) {
+			VECTOR point;
+			if (isCircle) {
+				// Native fast trig expects angles in [-pi, pi].
+				float angle = clampAngle(i == segments ? 0 : (MATH_TAU * i / segments));
+				float c = cosf(angle), s = sinf(angle);
+				for (component = 0; component < 3; ++component)
+					point[component] = hill->position[component] + halfX[component] * c + halfZ[component] * s;
+			} else {
+				int edge = 0, local = i;
+				while (edge < 3 && (local > edgeSegments[edge] || !edgeSegments[edge])) {
+					local -= edgeSegments[edge];
+					++edge;
+				}
+				float t = edgeSegments[edge] ? (float)local / edgeSegments[edge] : 1;
+				float x = edge == 0 ? -1 + 2 * t : edge == 1 ? 1 : edge == 2 ? 1 - 2 * t : -1;
+				float z = edge == 0 ? -1 : edge == 1 ? -1 + 2 * t : edge == 2 ? 1 : 1 - 2 * t;
+				for (component = 0; component < 3; ++component)
+					point[component] = hill->position[component] + halfX[component] * x + halfZ[component] * z;
+			}
+			for (layer = 0; layer < 2; ++layer) {
+				int index = i * 2;
+				float bottom = layer ? 3 : -1;
+				float top = 1;
+				for (component = 0; component < 3; ++component) {
+					positions[layer][index][component] = point[component] + hill->axisUp[component] * bottom;
+					positions[layer][index + 1][component] = point[component] + hill->axisUp[component] * top;
+				}
+				colors[layer][index] = ((int)((layer ? 0 : kothAlphaFarBase) * fade) << 24) | rgb;
+				colors[layer][index + 1] = ((int)(kothAlphaNearBase * fade) << 24) | rgb;
+				// Original Visibomb orientation: U around the ring, V scrolling vertically.
+				float u = (float)i;
+				uvs[layer][index] = (UV_t){u, hillScroll + (layer ? -1.0f : 1.0f)};
+				uvs[layer][index + 1] = (UV_t){u, hillScroll};
+			}
+		}
+		gfxDrawStripInit();
+		gfxAddRegister(8, 0);
+		gfxAddRegister(0x14, 0xff9000000260);
+		gfxAddRegister(6, gfxGetEffectTex(kothRingWallFx));
+		gfxAddRegister(0x47, 0x513f1);
+		gfxAddRegister(0x42, 0x8000000044);
+		gfxDrawStrip((segments + 1) * 2, positions[0], colors[0], uvs[0], 1);
+		gfxDrawStrip((segments + 1) * 2, positions[1], colors[1], uvs[1], 1);
+
+	}
+}
+
+static void hillUpdate(Moby* moby)
+{
+	gfxRegisterDrawFunction(&drawHill, moby);
 }
 
 static void kothEnsureCycleStart(void)
@@ -2296,7 +1338,24 @@ static int kothGetActiveHillIndex(void)
     if (elapsed < 0)
         elapsed = 0;
 
-    int idx = (elapsed / duration) % hillCount;
+    int window = elapsed / duration;
+	int idx = window % hillCount;
+	if (!gameAmIHost() && syncedHillIndex >= 0 && syncedHillIndex < hillCount) {
+		int position = syncedHillIndex;
+		int steps = window - syncedHillWindow;
+		if (steps < 0)
+			steps = 0;
+#ifdef KOTH_RANDOM_ORDER
+		for (position = 0; position < hillOrderCount; ++position)
+			if (hillOrder[position] == syncedHillIndex)
+				break;
+		if (position >= hillOrderCount)
+			return syncedHillIndex;
+		return hillOrder[(position + steps) % hillOrderCount];
+#else
+		return (position + steps) % hillCount;
+#endif
+	}
 #ifdef KOTH_RANDOM_ORDER
     if (hillOrderCount <= 0 || idx >= hillOrderCount)
         return idx;
@@ -2306,61 +1365,38 @@ static int kothGetActiveHillIndex(void)
 #endif
 }
 
-static void drawHill(Moby *moby)
-{
-    u32 baseColor = kothGetActiveHillColor(); // default white; blended toward hill occupants
-    KothHill_t *hill = kothFindHill(moby);
-    float *scroll = hill ? &hill->scroll : NULL;
-    float fallbackScroll = 0;
-    if (!scroll)
-        scroll = &fallbackScroll;
-    float cosYaw = 1.0f, sinYaw = 0.0f;
-    if (hill)
-        kothGetHillYaw(hill, &cosYaw, &sinYaw);
-    float radiusX = hill ? hill->footprintRx : (KOTH_RING_RADIUS * hillScale);
-    float radiusZ = hill ? hill->footprintRy : (KOTH_RING_RADIUS * hillScale);
-    drawHillAt(hill, hill ? hill->position : moby->position, baseColor, scroll, radiusX, radiusZ, hill ? hill->isCircle : 1, cosYaw, sinYaw, hill ? hill->drawAtMidpoint : 1);
-}
-
-static void hillUpdate(Moby *moby)
-{
-    gfxRegisterDrawFunction(&drawHill, moby);
-}
-
 static void drawHills(void)
 {
-    int activeIdx = kothGetActiveHillIndex();
+	int index = kothGetActiveHillIndex();
+	if (index < 0 || index >= hillCount)
+		return;
 #if KOTH_ENABLE_HILL_SYNC
-    if (activeIdx != lastActiveHillIdx && gameAmIHost()) {
-        kothBroadcastHillIndex(activeIdx);
-        lastActiveHillIdx = activeIdx;
-    }
+	if (index != lastActiveHillIdx && gameAmIHost()) {
+		kothBroadcastHillIndex(index);
+		lastActiveHillIdx = index;
+	}
 #endif
-    int i;
-    for (i = 0; i < hillCount; ++i) {
-        if (hills[i].drawMoby) {
-            // Clear draw hooks on all hills; we’ll enable only the active one.
-            hills[i].drawMoby->pUpdate = NULL;
-            hills[i].drawMoby->drawn = 0;
-            hills[i].drawMoby->alpha = 0;
-        }
-    }
-
-    if (activeIdx >= 0 && activeIdx < hillCount) {
-        if (hills[activeIdx].drawMoby) {
-            hills[activeIdx].drawMoby->pUpdate = &hillUpdate;
-            hills[activeIdx].drawMoby->drawn = 1;
-        } else {
-            float cosYaw = 1.0f, sinYaw = 0.0f;
-            kothGetHillYaw(&hills[activeIdx], &cosYaw, &sinYaw);
-            drawHillAt(&hills[activeIdx], hills[activeIdx].position, kothGetActiveHillColor(), &hills[activeIdx].scroll,
-                       hills[activeIdx].footprintRx, hills[activeIdx].footprintRy, hills[activeIdx].isCircle, cosYaw, sinYaw, hills[activeIdx].drawAtMidpoint);
-        }
-#ifdef KOTH_DEBUG
-    } else {
-        KOTH_LOG("[KOTH][DBG] drawHills skip activeIdx=%d hillCount=%d\n", activeIdx, hillCount);
-#endif
-    }
+	if (!hillMoby) {
+		hillMoby = mobySpawn(hillClass ? hillClass : MOBY_ID_TEST, sizeof(hillVars_t));
+		if (!hillMoby && hillClass)
+			hillMoby = mobySpawn(MOBY_ID_TEST, sizeof(hillVars_t));
+		lastHillMap = GAME_MAP_ID;
+		if (!hillMoby)
+			return;
+		hillMoby->modeBits = 5;
+		hillMoby->group = 0xff;
+		hillMoby->updateDist = -1;
+		hillMoby->drawDist = 0x7fff;
+		hillMoby->alpha = 0;
+		hillMoby->drawn = 1;
+		hillMoby->pUpdate = &hillUpdate;
+		gfxRegisterShadowDrawFunction(&drawHillFloors);
+	}
+	((hillVars_t*)hillMoby->pVar)->index = index;
+	vector_copy(hillMoby->position, hills[index].position);
+	hillScroll += kothScrollStep;
+	if (hillScroll >= 1)
+		hillScroll -= floorf(hillScroll);
 }
 
 void scoreboard(int maxScore, int* scores)
@@ -2387,14 +1423,14 @@ void scoreboard(int maxScore, int* scores)
     const float scoreBarH = (height * 0.3333f) * 2.0f;
     const float scoreBarX = anchorX + (width * 0.5f) + padding;
     const float textX = anchorX + (width * 0.5f);
-    const int reservedRows = 1;
+    const int reservedRows = kothGetHillDurationMs() > 0;
 
     // Draw rows.
     // Flush state once before HUD drawing to reduce GS/GIF bleed risk.
     gfxDoGifPaging();
     char buf[32];
 
-    {
+    if (reservedRows) {
         float rowYnorm = anchorY;
         float textYnorm = rowYnorm + (height * 0.5f) - 0.005f;
         float slotX = anchorX * SCREEN_WIDTH;
@@ -2482,12 +1518,16 @@ static void kothPublishTeamScores(void)
 	if (!gameAmIHost() || !settings || !interop || !interop->patchStateContainer)
 		return;
 	int* scores = interop->patchStateContainer->gameStateUpdate.TeamScores;
-	memset(scores, 0, sizeof(int) * GAME_MAX_PLAYERS);
-	int i;
-	for (i = 0; i < GAME_MAX_PLAYERS; ++i) {
-		int team = settings->PlayerTeams[i];
-		if (settings->PlayerClients[i] >= 0 && team >= 0 && team < GAME_MAX_PLAYERS)
-			scores[team] += kothScores[i];
+	if (kothUseTeams())
+		memcpy(scores, kothTeamScores, sizeof(kothTeamScores));
+	else {
+		memset(scores, 0, sizeof(int) * GAME_MAX_PLAYERS);
+		int i;
+		for (i = 0; i < GAME_MAX_PLAYERS; ++i) {
+			int team = settings->PlayerTeams[i];
+			if (settings->PlayerClients[i] >= 0 && team >= 0 && team < TEAM_MAX)
+				scores[team] += kothScores[i];
+		}
 	}
 }
 
@@ -2499,34 +1539,38 @@ static void drawHud(void)
 
 int kothOnReceiveScore(void *connection, void *data)
 {
-    KothScoreUpdate_t *msg = (KothScoreUpdate_t*)data;
+    kothScoreUpdate_t *msg = (kothScoreUpdate_t*)data;
     int idx = msg->PlayerIdx;
     if (idx < 0 || idx >= GAME_MAX_PLAYERS)
-        return sizeof(KothScoreUpdate_t);
+        return sizeof(kothScoreUpdate_t);
 
-    kothScores[idx] = msg->Score;
+	kothUpdateRoster();
+	if (scoreClients[idx] < 0 || msg->ClientId != scoreClients[idx] || msg->AccountId != scoreAccounts[idx] ||
+	    msg->Team != scoreTeams[idx])
+		return sizeof(*msg);
+	kothSetScore(idx, msg->Score);
     kothPublishTeamScores();
     kothInvalidateScoreboardCache();
-    return sizeof(KothScoreUpdate_t);
+    return sizeof(kothScoreUpdate_t);
 }
 
 #if KOTH_ENABLE_HILL_SYNC
 static int kothOnReceiveHillSync(void *connection, void *data)
 {
-    KothHillSync_t *msg = (KothHillSync_t*)data;
+    kothHillSync_t *msg = (kothHillSync_t*)data;
     int idx = msg->HillIdx;
-    if (idx < 0 || idx >= hillCount)
-        return sizeof(KothHillSync_t);
+    if (gameAmIHost() || idx < 0 || idx >= hillCount)
+        return sizeof(kothHillSync_t);
 
     // Size index comes from padding[0]; default to 0 if out of range.
-    int incomingSizeIdx = msg->Padding[0];
+    int incomingSizeIdx = msg->HillSizeIdx;
     if (incomingSizeIdx < 0 || incomingSizeIdx >= KOTH_SIZE_OPTIONS)
         incomingSizeIdx = 0;
     if (incomingSizeIdx != hillSizeIdx) {
         hillSizeIdx = incomingSizeIdx;
         hillScale = KOTH_HILL_SCALE_TABLE[hillSizeIdx];
         kothOnHillSizeUpdated();
-#ifdef KOTH_DEBUG
+#if KOTH_DEBUG
         KOTH_LOG("[KOTH][DBG] hill size updated from sync idx=%d scale=%d\n", hillSizeIdx, (int)hillScale);
 #endif
     }
@@ -2541,23 +1585,38 @@ static int kothOnReceiveHillSync(void *connection, void *data)
 	 * time. Negative origins are valid; only zero means uninitialized. */
 	if (hillCycleStartTime == 0)
 		hillCycleStartTime = -1;
+	syncedHillIndex = idx;
+	int duration = kothGetHillDurationMs();
+	syncedHillWindow = duration > 0 ? elapsed / duration : 0;
+	int team;
+	for (team = 0; team < TEAM_MAX; ++team)
+		if (msg->TeamScores[team] >= 0)
+			kothTeamScores[team] = msg->TeamScores[team];
+	kothInvalidateScoreboardCache();
     lastActiveHillIdx = idx;
     kothInvalidateTimerDisplayCache();
     KOTH_LOG("[KOTH][DBG] hill sync received idx=%d localIdx=%d seed=%d timeStart=%d elapsed=%d", idx, kothGetActiveHillIndex(), (kothConfig ? kothConfig->grSeed : -1), gameGetData() ? gameGetData()->timeStart : -1, elapsed);
-    return sizeof(KothHillSync_t);
+    return sizeof(kothHillSync_t);
 }
 #endif
 
 void kothReset(void)
 {
-    // Clean up any spawned draw mobies to clear registered draw callbacks.
-    int i;
-    for (i = 0; i < hillCount; ++i) {
-        if (hills[i].drawMoby) {
-            mobyDestroy(hills[i].drawMoby);
-            hills[i].drawMoby = NULL;
-        }
-    }
+	gfxRegisterShadowDrawFunction(NULL);
+#ifdef KOTH_DEBUG_HILLS
+	kothDebugReset();
+#endif
+	if (hillMoby) {
+		if (isInGame() && GAME_MAP_ID == lastHillMap)
+			mobyDestroy(hillMoby);
+		hillMoby = NULL;
+	}
+	hillScroll = 0;
+	hillClass = 0;
+	syncedHillIndex = -1;
+	syncedHillWindow = 0;
+	scoreRosterReady = 0;
+	memset(kothTeamScores, 0, sizeof(kothTeamScores));
 
     initialized = 0;
     handlerInstalled = 0;
@@ -2572,16 +1631,16 @@ void kothReset(void)
     lastActiveHillIdx = -1;
 #endif
     lastSeed = 0;
-    kothInitLogged = 0;
+#if KOTH_DEBUG
+	kothInitLogged = 0;
+#endif
     hillSizeIdx = 0;
     hillScale = KOTH_HILL_SCALE_TABLE[hillSizeIdx];
 #ifdef KOTH_RANDOM_ORDER
     hillOrderCount = 0;
-    ++hillOrderShuffleNonce;
 #endif
     memset(hills, 0, sizeof(hills));
     memset(kothScores, 0, sizeof(kothScores));
-    memset(lastBroadcastScore, 0, sizeof(lastBroadcastScore));
     memset(&kothHudCache, 0, sizeof(kothHudCache));
     kothHudCache.scoreboardDirty = 1;
     kothHudCache.lastScoreboardRefreshSecond = -1;
@@ -2718,10 +1777,9 @@ static int kothTeamHasPlayerInHill(int team)
     if (team < 0)
         return 0;
 
-    Player **players = playerGetAll();
     int i;
     for (i = 0; i < GAME_MAX_PLAYERS; ++i) {
-        Player *p = players[i];
+        Player *p = playerGetFromSlot(i);
         if (!p || playerIsDead(p) || p->vehicle)
             continue;
         if (p->mpTeam != team)
@@ -2784,10 +1842,9 @@ static void kothUpdateRespawnDistanceForLocals(void)
     if (!kothRespawnDistanceIsCustom())
         return;
 
-    Player **players = playerGetAll();
     int i;
     for (i = 0; i < GAME_MAX_PLAYERS; ++i) {
-        Player *p = players[i];
+        Player *p = playerGetFromSlot(i);
         if (!p || !p->isLocal)
             continue;
         if (!p->timers.resurrectWait)
@@ -2849,11 +1906,7 @@ void kothInit(void)
     }
 
     if (!gameEndHookInstalled) {
-        // Choose callsite table based on teams flag; fallback to teams table if FFA entry missing.
-        VariableAddress_t *hookTable = go && go->GameFlags.MultiplayerGameFlags.Teams ? &vaGameTimerEndHookDmTeams : &vaGameTimerEndHookDmNoTeams;
-        u32 hook = GetAddress(hookTable);
-        if (!hook && hookTable != &vaGameTimerEndHookDmTeams)
-            hook = GetAddress(&vaGameTimerEndHookDmTeams);
+		u32 hook = GetAddress(&vaGameTimerEndHook);
         if (hook) {
             HOOK_JAL(hook, &runGameEnd);
             gameEndHookInstalled = 1;
@@ -2895,9 +1948,14 @@ void kothTick(void)
         }
     }
 
+    kothUpdateRoster();
     kothInit();
     if (kothRespawnDistanceIsCustom())
         kothUpdateRespawnDistanceForLocals();
+
+#ifdef KOTH_DEBUG_HILLS
+	kothDebugUpdate();
+#endif
     drawHills();
     drawHud();
 
@@ -2910,11 +1968,10 @@ void kothTick(void)
 		kothPublishTeamScores();
 		/* A late joiner missed earlier changes. Resend each score from its
 		 * existing owner, including when nobody is currently scoring. */
-		Player **players = playerGetAll();
 		int hostOwned = kothPointStacking && kothUseTeams();
 		int i;
 		for (i = 0; i < GAME_MAX_PLAYERS; ++i) {
-			Player *player = players[i];
+			Player *player = playerGetFromSlot(i);
 			if (player && (hostOwned ? gameAmIHost() : player->isLocal))
 				broadcastScore(player->mpIndex);
 		}
@@ -2923,7 +1980,7 @@ void kothTick(void)
 			kothBroadcastHillIndex(kothGetActiveHillIndex());
 #endif
         kothInvalidateScoreboardCache();
-#ifdef KOTH_DEBUG
+#if KOTH_DEBUG
         // KOTHDBUG: trace timer every tick (host only) to see countdown activity
         if (gameAmIHost()) {
             GameData *gdDbg = gameGetData();
@@ -2955,10 +2012,11 @@ static void kothBroadcastHillIndex(int hillIdx)
     if (!connection || hillIdx < 0 || hillIdx >= hillCount)
         return;
 
-    KothHillSync_t msg;
+    kothHillSync_t msg;
     msg.HillIdx = (char)hillIdx;
-    memset(msg.Padding, 0, sizeof(msg.Padding));
-    msg.Padding[0] = (char)hillSizeIdx;
+	msg.HillSizeIdx = hillSizeIdx;
+	msg.Reserved = 0;
+	memcpy(msg.TeamScores, kothTeamScores, sizeof(msg.TeamScores));
     // Send elapsed time on current hill so clients can reconstruct cycle start on their own clock.
     msg.ElapsedMs = gameGetTime() - hillCycleStartTime;
     netBroadcastCustomAppMessage(connection, CUSTOM_MSG_ID_KOTH_HILL_SYNC, sizeof(msg), &msg);

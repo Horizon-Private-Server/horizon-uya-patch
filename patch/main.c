@@ -1784,8 +1784,6 @@ void patchGadgetMobyClassGuard(void)
 #define HEALTH_BOX_RADAR_COLOR			(0x8000ff00) // green (ABGR, as TEAM_COLORS)
 #define HEALTH_BOX_RADAR_SIZE			(0.015)
 
-extern void hudCreateContainer(HANDLE_ID handle_id);
-
 static int healthBoxRadarInitialized = 0;
 
 static void healthBoxRadarInit(void)

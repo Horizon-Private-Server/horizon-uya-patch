@@ -253,17 +253,22 @@ typedef struct DateResponse {
   char Second;
 } DateResponse_t;
 
-typedef struct KothScoreUpdate {
-  char PlayerIdx;
-  short Score;
-  char Padding;
-} KothScoreUpdate_t;
+typedef struct kothScoreUpdate {
+	/* 0x00 */ u8 PlayerIdx;
+	/* 0x01 */ u8 Team;
+	/* 0x02 */ u16 Reserved;
+	/* 0x04 */ int Score;
+	/* 0x08 */ int AccountId;
+	/* 0x0c */ int ClientId;
+} kothScoreUpdate_t;
 
-typedef struct KothHillSync {
-  char HillIdx;
-  char Padding[3];
-  int ElapsedMs; // how long current hill has been active on host
-} KothHillSync_t;
+typedef struct kothHillSync {
+	/* 0x00 */ u8 HillIdx;
+	/* 0x01 */ u8 HillSizeIdx;
+	/* 0x02 */ u16 Reserved;
+	/* 0x04 */ int ElapsedMs;
+	/* 0x08 */ int TeamScores[8];
+} kothHillSync_t;
 
 typedef struct ClientRequestBootElf {
   int BootElfId;

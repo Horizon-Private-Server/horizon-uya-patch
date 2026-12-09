@@ -1696,4 +1696,6 @@ int playerGetLatency(Player *player);
 */
 int playerIsLinkHealthy(Player *player);
 
+Player** playerGetAll(void);
+
 #endif // _LIBUYA_PLAYER_H_

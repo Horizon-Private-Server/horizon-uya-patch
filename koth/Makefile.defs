@@ -1,5 +1,9 @@
 BIN_PATH = ../bin/
-EE_OBJS = main.o game.o
+EE_OBJS = main.o game.o hills.o
+
+# Optional hill visualization: uncomment both lines to enable.
+#EE_OBJS += debug.o
+#EE_DEFS += -DKOTH_DEBUG_HILLS
 EE_LIBS := $(EE_LIBS) -lkernel
 
 EE_INCS := -I../common -I../libuya/include

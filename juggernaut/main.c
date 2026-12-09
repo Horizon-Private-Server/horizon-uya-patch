@@ -127,8 +127,6 @@ typedef struct LineEndPoint {
 
 extern void drawLines(LineEndPoint_t * pEndPoints, int numEndPoints, LineStatic_t * pStyle);
 
-// HUD container creator (in libuya functions.S, not declared in hud.h).
-extern void hudCreateContainer(HANDLE_ID handle_id);
 
 // Straight, tall base-light pillar (no random jaggedness like SquiglyLineStyle).
 static LineStatic_t CrownBeamStyle = {

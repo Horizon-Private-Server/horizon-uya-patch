@@ -532,9 +532,13 @@ typedef struct ScreenInsertEffect { // 0x10
 typedef struct ViewContext { // 0x270
 /* 0x000 */ int headerBase[6][4];
 /* 0x060 */ u64 headerTex;
+	/* 0x068 */ u64 headerTexRegs;
 /* 0x070 */ u64 headerTexNoFog;
+	/* 0x078 */ u64 headerTexNoFogRegs;
 /* 0x080 */ u64 headerGr;
+	/* 0x088 */ u64 headerGrRegs;
 /* 0x090 */ u64 headerGrNoFog;
+	/* 0x098 */ u64 headerGrNoFogRegs;
 /* 0x0a0 */ float D;
 /* 0x0a4 */ float F;
 /* 0x0a8 */ float xclipratio;
@@ -957,5 +961,28 @@ void gfxDrawScreenOverlay(int r, int g, int b, int a);
 void gfxWStoMapSpace(VECTOR position, float *output_x, float *output_y);
 void gfxGetMapSpaceFromMoby(Moby *pMoby, float *output_x, float *output_y);
 void gfxGetMapSpaceFromMobyIndex(int mobyIndex, float *output_x, float *output_y);
+
+// Maximum convex boundary size accepted by the native stencil projection helper.
+#define GFX_SHADOW_POLYGON_MAX_POINTS (32)
+
+/*
+ * NAME : gfxRegisterShadowDrawFunction
+ * DESCRIPTION : Set one callback for the native world-shadow stage.
+ * NOTES : Pass NULL before unloading the callback owner.
+ * ARGS : callback, or NULL to restore the native call.
+ * RETURN : Nonzero when the callsite is available and compatible.
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
+int gfxRegisterShadowDrawFunction(void (*callback)(void));
+
+/*
+ * NAME : gfxDrawShadowPolygon
+ * DESCRIPTION : Draw a terrain-following colored polygon using the shadow stencil pass.
+ * NOTES : Multiplayer overlays; call from a registered shadow-stage callback.
+ * ARGS : points, count, projection direction, half-depth and RGBA color.
+ * RETURN : Nonzero when submitted.
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
+int gfxDrawShadowPolygon(const VECTOR* points, int count, VECTOR direction, float halfDepth, u32 color);
 
 #endif // _LIBUYA_GRAPHICS_H_

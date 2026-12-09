@@ -478,4 +478,6 @@ variableAddressCompact_t vaCreateWidgetRectangle;
 variableAddressCompact_t vaCreateWidgetText;
 variableAddressCompact_t vaCreateWidgetTextArea;
 
+bool hudCreateContainer(HANDLE_ID handle_id);
+
 #endif // _LIBUYA_HUD_H_

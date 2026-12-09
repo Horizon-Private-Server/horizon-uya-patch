@@ -5,6 +5,7 @@
 #include "gamesettings.h"
 #include "gamesettings.h"
 #include "hud.h"
+#include "camera.h"
 
 #if UYA_PAL
 #define IS_PROGRESSIVE_SCAN					(*(int*)0x002413a0)
@@ -19,12 +20,402 @@
 #define REGISTERED_DRAW_FUNCTIONS           ((void*)GetAddress(&vaRegisteredDrawRoutine_FuncList))
 #define REGISTERED_DRAW_COUNT               (GetAddress(&vaRegisteredDrawCount))
 
+#if UYA_PAL
+#define SHADOW_VU_PROGRAM (0x001a4060)
+#define SHADOW_VIEWPORT (0x002286d0)
+#define SHADOW_CULL_FLIP (0x002412f7)
+#define SHADOW_POSITIVE_MASK (0x00243d8c)
+#define SHADOW_NEGATIVE_MASK (0x00243d88)
+#define SHADOW_FRAME (0x001fc454)
+#else
+#define SHADOW_VU_PROGRAM (0x001a41e0)
+#define SHADOW_VIEWPORT (0x00228850)
+#define SHADOW_CULL_FLIP (0x00241477)
+#define SHADOW_POSITIVE_MASK (0x00243ef4)
+#define SHADOW_NEGATIVE_MASK (0x00243ef0)
+#define SHADOW_FRAME (0x001fc5d4)
+#endif
+
+
 int internal_drawFunc(float, float, float, float, float, float, u32, const char*, u64, u64, int, u32);
 void internal_drawBox(void *, void *);
 void internal_WorldSpaceToScreenSpace(VECTOR *, VECTOR);
 
 
 // drawTextFunc -> widthFunc Offset: -0x2a0
+// Native stencil-shadow helpers, verified against each retail multiplayer overlay.
+static variableAddressCompact_t vaShadowProcess = {
+#if UYA_PAL
+	.Bakisi = VA_COMPACT_BASE(0x004783a8),
+	.Hoven = VA_COMPACT_OFFSET(0x004783a8, 0x00479f68),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x004783a8, 0x00470d68),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x004783a8, 0x0046e8e8),
+	.Metropolis = VA_COMPACT_OFFSET(0x004783a8, 0x0046dc28),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x004783a8, 0x0046b468),
+	.CommandCenter = VA_COMPACT_OFFSET(0x004783a8, 0x0046bd28),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x004783a8, 0x0046e5a8),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x004783a8, 0x0046d8a8),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x004783a8, 0x0046d228),
+#else
+	.Bakisi = VA_COMPACT_BASE(0x00476608),
+	.Hoven = VA_COMPACT_OFFSET(0x00476608, 0x00478108),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x00476608, 0x0046ef48),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x00476608, 0x0046cb48),
+	.Metropolis = VA_COMPACT_OFFSET(0x00476608, 0x0046be88),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x00476608, 0x00469648),
+	.CommandCenter = VA_COMPACT_OFFSET(0x00476608, 0x0046a0c8),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x00476608, 0x0046c908),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x00476608, 0x0046bc48),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x00476608, 0x0046b588),
+#endif
+};
+
+static variableAddressCompact_t vaShadowProcessHook = {
+#if UYA_PAL
+	.Bakisi = VA_COMPACT_BASE(0x00478948),
+	.Hoven = VA_COMPACT_OFFSET(0x00478948, 0x0047a508),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x00478948, 0x00471308),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x00478948, 0x0046ee88),
+	.Metropolis = VA_COMPACT_OFFSET(0x00478948, 0x0046e1c8),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x00478948, 0x0046ba08),
+	.CommandCenter = VA_COMPACT_OFFSET(0x00478948, 0x0046c2c8),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x00478948, 0x0046eb48),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x00478948, 0x0046de48),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x00478948, 0x0046d7c8),
+#else
+	.Bakisi = VA_COMPACT_BASE(0x00476ba8),
+	.Hoven = VA_COMPACT_OFFSET(0x00476ba8, 0x004786a8),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x00476ba8, 0x0046f4e8),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x00476ba8, 0x0046d0e8),
+	.Metropolis = VA_COMPACT_OFFSET(0x00476ba8, 0x0046c428),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x00476ba8, 0x00469be8),
+	.CommandCenter = VA_COMPACT_OFFSET(0x00476ba8, 0x0046a668),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x00476ba8, 0x0046cea8),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x00476ba8, 0x0046c1e8),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x00476ba8, 0x0046bb28),
+#endif
+};
+
+static variableAddressCompact_t vaShadowMarker = {
+#if UYA_PAL
+	.Bakisi = VA_COMPACT_BASE(0x002484a4),
+	.Hoven = VA_COMPACT_OFFSET(0x002484a4, 0x002486a4),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x002484a4, 0x002485a4),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x002484a4, 0x00248424),
+	.Metropolis = VA_COMPACT_OFFSET(0x002484a4, 0x002484a4),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x002484a4, 0x00248424),
+	.CommandCenter = VA_COMPACT_OFFSET(0x002484a4, 0x00248024),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x002484a4, 0x00248124),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x002484a4, 0x00248124),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x002484a4, 0x00248124),
+#else
+	.Bakisi = VA_COMPACT_BASE(0x00248624),
+	.Hoven = VA_COMPACT_OFFSET(0x00248624, 0x00248824),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x00248624, 0x00248724),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x00248624, 0x002485a4),
+	.Metropolis = VA_COMPACT_OFFSET(0x00248624, 0x00248624),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x00248624, 0x002485a4),
+	.CommandCenter = VA_COMPACT_OFFSET(0x00248624, 0x002481a4),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x00248624, 0x002482a4),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x00248624, 0x002482a4),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x00248624, 0x002482a4),
+#endif
+};
+
+
+static void (*shadowDrawCallback)(void);
+
+static variableAddressCompact_t vaShadowClear = {
+#if UYA_PAL
+	.Bakisi = VA_COMPACT_BASE(0x004be7e0),
+	.Hoven = VA_COMPACT_OFFSET(0x004be7e0, 0x004c08f8),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x004be7e0, 0x004b61d0),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x004be7e0, 0x004b3968),
+	.Metropolis = VA_COMPACT_OFFSET(0x004be7e0, 0x004b2cb8),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x004be7e0, 0x004b0550),
+	.CommandCenter = VA_COMPACT_OFFSET(0x004be7e0, 0x004b0548),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x004be7e0, 0x004b2dc8),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x004be7e0, 0x004b20c8),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x004be7e0, 0x004b1a48),
+#else
+	.Bakisi = VA_COMPACT_BASE(0x004bc2c8),
+	.Hoven = VA_COMPACT_OFFSET(0x004bc2c8, 0x004be320),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x004bc2c8, 0x004b3c38),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x004bc2c8, 0x004b1450),
+	.Metropolis = VA_COMPACT_OFFSET(0x004bc2c8, 0x004b07a0),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x004bc2c8, 0x004adfb8),
+	.CommandCenter = VA_COMPACT_OFFSET(0x004bc2c8, 0x004ae170),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x004bc2c8, 0x004b09b0),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x004bc2c8, 0x004afcf0),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x004bc2c8, 0x004af630),
+#endif
+};
+
+static variableAddressCompact_t vaShadowSetup = {
+#if UYA_PAL
+	.Bakisi = VA_COMPACT_BASE(0x004be678),
+	.Hoven = VA_COMPACT_OFFSET(0x004be678, 0x004c0790),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x004be678, 0x004b6068),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x004be678, 0x004b3800),
+	.Metropolis = VA_COMPACT_OFFSET(0x004be678, 0x004b2b50),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x004be678, 0x004b03e8),
+	.CommandCenter = VA_COMPACT_OFFSET(0x004be678, 0x004b03e0),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x004be678, 0x004b2c60),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x004be678, 0x004b1f60),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x004be678, 0x004b18e0),
+#else
+	.Bakisi = VA_COMPACT_BASE(0x004bc160),
+	.Hoven = VA_COMPACT_OFFSET(0x004bc160, 0x004be1b8),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x004bc160, 0x004b3ad0),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x004bc160, 0x004b12e8),
+	.Metropolis = VA_COMPACT_OFFSET(0x004bc160, 0x004b0638),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x004bc160, 0x004ade50),
+	.CommandCenter = VA_COMPACT_OFFSET(0x004bc160, 0x004ae008),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x004bc160, 0x004b0848),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x004bc160, 0x004afb88),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x004bc160, 0x004af4c8),
+#endif
+};
+
+static variableAddressCompact_t vaShadowProject = {
+#if UYA_PAL
+	.Bakisi = VA_COMPACT_BASE(0x004bf5d8),
+	.Hoven = VA_COMPACT_OFFSET(0x004bf5d8, 0x004c16f0),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x004bf5d8, 0x004b6fc8),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x004bf5d8, 0x004b4760),
+	.Metropolis = VA_COMPACT_OFFSET(0x004bf5d8, 0x004b3ab0),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x004bf5d8, 0x004b1348),
+	.CommandCenter = VA_COMPACT_OFFSET(0x004bf5d8, 0x004b1340),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x004bf5d8, 0x004b3bc0),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x004bf5d8, 0x004b2ec0),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x004bf5d8, 0x004b2840),
+#else
+	.Bakisi = VA_COMPACT_BASE(0x004bd0c0),
+	.Hoven = VA_COMPACT_OFFSET(0x004bd0c0, 0x004bf118),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x004bd0c0, 0x004b4a30),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x004bd0c0, 0x004b2248),
+	.Metropolis = VA_COMPACT_OFFSET(0x004bd0c0, 0x004b1598),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x004bd0c0, 0x004aedb0),
+	.CommandCenter = VA_COMPACT_OFFSET(0x004bd0c0, 0x004aef68),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x004bd0c0, 0x004b17a8),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x004bd0c0, 0x004b0ae8),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x004bd0c0, 0x004b0428),
+#endif
+};
+
+static variableAddressCompact_t vaShadowTransform = {
+#if UYA_PAL
+	.Bakisi = VA_COMPACT_BASE(0x004bf860),
+	.Hoven = VA_COMPACT_OFFSET(0x004bf860, 0x004c1978),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x004bf860, 0x004b7250),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x004bf860, 0x004b49e8),
+	.Metropolis = VA_COMPACT_OFFSET(0x004bf860, 0x004b3d38),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x004bf860, 0x004b15d0),
+	.CommandCenter = VA_COMPACT_OFFSET(0x004bf860, 0x004b15c8),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x004bf860, 0x004b3e48),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x004bf860, 0x004b3148),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x004bf860, 0x004b2ac8),
+#else
+	.Bakisi = VA_COMPACT_BASE(0x004bd348),
+	.Hoven = VA_COMPACT_OFFSET(0x004bd348, 0x004bf3a0),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x004bd348, 0x004b4cb8),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x004bd348, 0x004b24d0),
+	.Metropolis = VA_COMPACT_OFFSET(0x004bd348, 0x004b1820),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x004bd348, 0x004af038),
+	.CommandCenter = VA_COMPACT_OFFSET(0x004bd348, 0x004af1f0),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x004bd348, 0x004b1a30),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x004bd348, 0x004b0d70),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x004bd348, 0x004b06b0),
+#endif
+};
+
+static variableAddressCompact_t vaShadowVolume = {
+#if UYA_PAL
+	.Bakisi = VA_COMPACT_BASE(0x004bfcd0),
+	.Hoven = VA_COMPACT_OFFSET(0x004bfcd0, 0x004c1de8),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x004bfcd0, 0x004b76c0),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x004bfcd0, 0x004b4e58),
+	.Metropolis = VA_COMPACT_OFFSET(0x004bfcd0, 0x004b41a8),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x004bfcd0, 0x004b1a40),
+	.CommandCenter = VA_COMPACT_OFFSET(0x004bfcd0, 0x004b1a38),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x004bfcd0, 0x004b42b8),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x004bfcd0, 0x004b35b8),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x004bfcd0, 0x004b2f38),
+#else
+	.Bakisi = VA_COMPACT_BASE(0x004bd7b8),
+	.Hoven = VA_COMPACT_OFFSET(0x004bd7b8, 0x004bf810),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x004bd7b8, 0x004b5128),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x004bd7b8, 0x004b2940),
+	.Metropolis = VA_COMPACT_OFFSET(0x004bd7b8, 0x004b1c90),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x004bd7b8, 0x004af4a8),
+	.CommandCenter = VA_COMPACT_OFFSET(0x004bd7b8, 0x004af660),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x004bd7b8, 0x004b1ea0),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x004bd7b8, 0x004b11e0),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x004bd7b8, 0x004b0b20),
+#endif
+};
+
+static variableAddressCompact_t vaShadowVolumeUnclipped = {
+#if UYA_PAL
+	.Bakisi = VA_COMPACT_BASE(0x004bfb30),
+	.Hoven = VA_COMPACT_OFFSET(0x004bfb30, 0x004c1c48),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x004bfb30, 0x004b7520),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x004bfb30, 0x004b4cb8),
+	.Metropolis = VA_COMPACT_OFFSET(0x004bfb30, 0x004b4008),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x004bfb30, 0x004b18a0),
+	.CommandCenter = VA_COMPACT_OFFSET(0x004bfb30, 0x004b1898),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x004bfb30, 0x004b4118),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x004bfb30, 0x004b3418),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x004bfb30, 0x004b2d98),
+#else
+	.Bakisi = VA_COMPACT_BASE(0x004bd618),
+	.Hoven = VA_COMPACT_OFFSET(0x004bd618, 0x004bf670),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x004bd618, 0x004b4f88),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x004bd618, 0x004b27a0),
+	.Metropolis = VA_COMPACT_OFFSET(0x004bd618, 0x004b1af0),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x004bd618, 0x004af308),
+	.CommandCenter = VA_COMPACT_OFFSET(0x004bd618, 0x004af4c0),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x004bd618, 0x004b1d00),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x004bd618, 0x004b1040),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x004bd618, 0x004b0980),
+#endif
+};
+
+
+
+static variableAddressCompact_t vaShadowClipPolygon = {
+#if UYA_PAL
+	.Bakisi = VA_COMPACT_BASE(0x004bfa28),
+	.Hoven = VA_COMPACT_OFFSET(0x004bfa28, 0x004c1b40),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x004bfa28, 0x004b7418),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x004bfa28, 0x004b4bb0),
+	.Metropolis = VA_COMPACT_OFFSET(0x004bfa28, 0x004b3f00),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x004bfa28, 0x004b1798),
+	.CommandCenter = VA_COMPACT_OFFSET(0x004bfa28, 0x004b1790),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x004bfa28, 0x004b4010),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x004bfa28, 0x004b3310),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x004bfa28, 0x004b2c90),
+#else
+	.Bakisi = VA_COMPACT_BASE(0x004bd510),
+	.Hoven = VA_COMPACT_OFFSET(0x004bd510, 0x004bf568),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x004bd510, 0x004b4e80),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x004bd510, 0x004b2698),
+	.Metropolis = VA_COMPACT_OFFSET(0x004bd510, 0x004b19e8),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x004bd510, 0x004af200),
+	.CommandCenter = VA_COMPACT_OFFSET(0x004bd510, 0x004af3b8),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x004bd510, 0x004b1bf8),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x004bd510, 0x004b0f38),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x004bd510, 0x004b0878),
+#endif
+};
+
+
+
+static variableAddressCompact_t vaShadowFill = {
+#if UYA_PAL
+	.Bakisi = VA_COMPACT_BASE(0x004be990),
+	.Hoven = VA_COMPACT_OFFSET(0x004be990, 0x004c0aa8),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x004be990, 0x004b6380),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x004be990, 0x004b3b18),
+	.Metropolis = VA_COMPACT_OFFSET(0x004be990, 0x004b2e68),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x004be990, 0x004b0700),
+	.CommandCenter = VA_COMPACT_OFFSET(0x004be990, 0x004b06f8),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x004be990, 0x004b2f78),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x004be990, 0x004b2278),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x004be990, 0x004b1bf8),
+#else
+	.Bakisi = VA_COMPACT_BASE(0x004bc478),
+	.Hoven = VA_COMPACT_OFFSET(0x004bc478, 0x004be4d0),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x004bc478, 0x004b3de8),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x004bc478, 0x004b1600),
+	.Metropolis = VA_COMPACT_OFFSET(0x004bc478, 0x004b0950),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x004bc478, 0x004ae168),
+	.CommandCenter = VA_COMPACT_OFFSET(0x004bc478, 0x004ae320),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x004bc478, 0x004b0b60),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x004bc478, 0x004afea0),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x004bc478, 0x004af7e0),
+#endif
+};
+
+static variableAddressCompact_t vaShadowBuffer = {
+#if UYA_PAL
+	.Bakisi = VA_COMPACT_BASE(0x00248fe0),
+	.Hoven = VA_COMPACT_OFFSET(0x00248fe0, 0x002491e0),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x00248fe0, 0x002490d0),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x00248fe0, 0x00248f50),
+	.Metropolis = VA_COMPACT_OFFSET(0x00248fe0, 0x00248fd0),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x00248fe0, 0x00248f50),
+	.CommandCenter = VA_COMPACT_OFFSET(0x00248fe0, 0x00248b50),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x00248fe0, 0x00248c50),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x00248fe0, 0x00248c50),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x00248fe0, 0x00248c50),
+#else
+	.Bakisi = VA_COMPACT_BASE(0x00249160),
+	.Hoven = VA_COMPACT_OFFSET(0x00249160, 0x00249360),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x00249160, 0x00249250),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x00249160, 0x002490d0),
+	.Metropolis = VA_COMPACT_OFFSET(0x00249160, 0x00249150),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x00249160, 0x002490d0),
+	.CommandCenter = VA_COMPACT_OFFSET(0x00249160, 0x00248cd0),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x00249160, 0x00248dd0),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x00249160, 0x00248dd0),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x00249160, 0x00248dd0),
+#endif
+};
+
+static variableAddressCompact_t vaShadowPacketB = {
+#if UYA_PAL
+	.Bakisi = VA_COMPACT_BASE(0x003c0c60),
+	.Hoven = VA_COMPACT_OFFSET(0x003c0c60, 0x003c02a0),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x003c0c60, 0x003b81a0),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x003c0c60, 0x003b7f60),
+	.Metropolis = VA_COMPACT_OFFSET(0x003c0c60, 0x003b7ce0),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x003c0c60, 0x003b7f20),
+	.CommandCenter = VA_COMPACT_OFFSET(0x003c0c60, 0x003c84a0),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x003c0c60, 0x003c88a0),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x003c0c60, 0x003c9020),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x003c0c60, 0x003c85a0),
+#else
+	.Bakisi = VA_COMPACT_BASE(0x003c0da0),
+	.Hoven = VA_COMPACT_OFFSET(0x003c0da0, 0x003c03e0),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x003c0da0, 0x003b82e0),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x003c0da0, 0x003b80a0),
+	.Metropolis = VA_COMPACT_OFFSET(0x003c0da0, 0x003b7e20),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x003c0da0, 0x003b8060),
+	.CommandCenter = VA_COMPACT_OFFSET(0x003c0da0, 0x003c85e0),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x003c0da0, 0x003c89e0),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x003c0da0, 0x003c9160),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x003c0da0, 0x003c86e0),
+#endif
+};
+
+static variableAddressCompact_t vaShadowVertexCount = {
+#if UYA_PAL
+	.Bakisi = VA_COMPACT_BASE(0x00248df0),
+	.Hoven = VA_COMPACT_OFFSET(0x00248df0, 0x00248ff0),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x00248df0, 0x00248ee0),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x00248df0, 0x00248d60),
+	.Metropolis = VA_COMPACT_OFFSET(0x00248df0, 0x00248de0),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x00248df0, 0x00248d60),
+	.CommandCenter = VA_COMPACT_OFFSET(0x00248df0, 0x00248960),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x00248df0, 0x00248a60),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x00248df0, 0x00248a60),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x00248df0, 0x00248a60),
+#else
+	.Bakisi = VA_COMPACT_BASE(0x00248f70),
+	.Hoven = VA_COMPACT_OFFSET(0x00248f70, 0x00249170),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x00248f70, 0x00249060),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x00248f70, 0x00248ee0),
+	.Metropolis = VA_COMPACT_OFFSET(0x00248f70, 0x00248f60),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x00248f70, 0x00248ee0),
+	.CommandCenter = VA_COMPACT_OFFSET(0x00248f70, 0x00248ae0),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x00248f70, 0x00248be0),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x00248f70, 0x00248be0),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x00248f70, 0x00248be0),
+#endif
+};
+
+
 variableAddressCompact_t vaFontPrintFunc = {
 #if UYA_PAL
 	.Lobby = 0x00592238,
@@ -1157,40 +1548,45 @@ int gfxIsInView(Player *player, VECTOR position)
     return output;
 }
 
+/*
+ * NAME : gfxWorldSpaceToScreenSpace
+ * DESCRIPTION : Project a visible world position into screen pixels.
+ * NOTES : Use the render camera, matching the native projection routine.
+ * ARGS : position: world position; x, y: output pixel coordinates.
+ * RETURN : One when the point is in front and within the screen margin.
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
 int gfxWorldSpaceToScreenSpace(VECTOR position, int * x, int * y)
 {
-    Player *player = playerGetFromSlot(0);
-    if (!player)
-        return 0;
-
+	Camera_t* camera;
 	VECTOR screenPos;
-    VECTOR toMoby;
-    VECTOR cameraDir = {player->camera->uMtx.v0[1], player->camera->uMtx.v1[1], player->camera->uMtx.v2[1], 0};
-    VECTOR offsetCamDir = {0, 0, 4, 0};
-    float scale = 0.0625;
+	float dx, dz, dy, depth;
+	float screenX, screenY;
+	if (!position || !x || !y || !isInGame() || !GetAddress(&vaWorldSpaceToScreenSpace))
+		return 0;
+	camera = cameraGetCamera();
+	if (!camera)
+		return 0;
 
-    vector_subtract(toMoby, position, player->camera->pos);
-    vector_normalize(toMoby, toMoby);
-    vector_add(offsetCamDir, cameraDir, offsetCamDir);
-    vector_normalize(offsetCamDir, offsetCamDir);
-    float dot = vector_innerproduct_unscaled(offsetCamDir, toMoby);
-    // dot needs to be negated when online.
-    if (dot > 0)
-        return 0;
-
-    // if(dot > 0) {
-    //     printf("\nlooking at moby");
-    // } else {
-    //     printf("\nhaha you're blind. :(");
-    //     return 0;
-    // }
+	// Native projection uses fMtx and (position - render camera position).
+	// Its homogeneous W is negative in front; do not bias it by world height.
+	dx = position[0] - camera->pos[0];
+	dz = position[1] - camera->pos[1];
+	dy = position[2] - camera->pos[2];
+	depth = dx * camera->fMtx.v0[3] + dz * camera->fMtx.v1[3] + dy * camera->fMtx.v2[3];
+	if (!(depth < -0.00001f))
+		return 0;
 
 	internal_WorldSpaceToScreenSpace(&screenPos, position);
-    *x = (int)((screenPos[0] - SCREEN->ofs_x) * scale);
-    *y = (int)((screenPos[1] - SCREEN->ofs_y) * scale);
-    if (*x < -64 || *x > SCREEN->lim_x + 64) return 0;
-    if (*y < -64 || *y > SCREEN->lim_y + 64) return 0;
-    return 1;
+	screenX = (screenPos[0] - SCREEN->ofs_x) * 0.0625f;
+	screenY = (screenPos[1] - SCREEN->ofs_y) * 0.0625f;
+	// Check floats before converting, including invalid projection results.
+	if (!(screenX >= -64 && screenX <= SCREEN->lim_x + 64) ||
+		!(screenY >= -64 && screenY <= SCREEN->lim_y + 64))
+		return 0;
+	*x = (int)screenX;
+	*y = (int)screenY;
+	return 1;
 }
 
 void gfxHelperDrawSprite_WS(VECTOR worldPosition, float w, float h, int texId, u32 color, enum TextAlign alignment)
@@ -1279,4 +1675,355 @@ void gfxMapSpaceFromMoby(Moby *pMoby, float *output_x, float *output_y)
 void gfxGetMapSpaceFromMobyIndex(int mobyIndex, float *output_x, float *output_y)
 {
     gfxMapSpaceFromMoby(&((Moby*)mobyListGetStart())[mobyIndex], output_x, output_y);
+}
+
+/*
+ * NAME : gfxDrawShadowPass
+ * DESCRIPTION : Insert custom shadow commands at the native shadow marker.
+ * NOTES : The main command chain skips the added shadow subchain.
+ * ARGS :
+ * RETURN :
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
+static void gfxDrawShadowPass(void)
+{
+	u32** buffer = (u32**)GetAddress(&vaShadowBuffer);
+	u32* before = *buffer;
+	u32* marker;
+	u32* nativeReturn;
+	u32* skip;
+	u32* start;
+	u32* tail;
+
+	((void (*)(void))GetAddress(&vaShadowProcess))();
+	marker = *(u32**)GetAddress(&vaShadowMarker);
+	if (!shadowDrawCallback || !marker)
+		return;
+	nativeReturn = *buffer != before ? *buffer - 4 : NULL;
+	skip = *buffer;
+	*buffer += 4;
+	start = *buffer;
+	shadowDrawCallback();
+	tail = *buffer;
+	tail[0] = 0x20000000;
+	tail[1] = (u32)(marker + 4);
+	tail[2] = tail[3] = 0;
+	*buffer = tail + 4;
+	skip[0] = 0x20000000;
+	skip[1] = (u32)*buffer;
+	skip[2] = skip[3] = 0;
+	if (nativeReturn) {
+		nativeReturn[1] = (u32)start;
+	} else {
+		marker[0] = 0x20000000;
+		marker[1] = (u32)start;
+		marker[2] = marker[3] = 0;
+	}
+}
+
+/*
+ * NAME : gfxRegisterShadowDrawFunction
+ * DESCRIPTION : Set a callback for the native world-shadow stage.
+ * NOTES : One callback is supported. Pass NULL before unloading its owner.
+ * ARGS : callback, or NULL to restore the native call.
+ * RETURN : Nonzero when the native callsite is available and compatible.
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
+int gfxRegisterShadowDrawFunction(void (*callback)(void))
+{
+	u32 address = GetAddress(&vaShadowProcessHook);
+	u32 process = GetAddress(&vaShadowProcess);
+	u32 original = 0x0c000000 | (process >> 2);
+	u32 replacement = 0x0c000000 | ((u32)&gfxDrawShadowPass >> 2);
+	if (!address || !process) {
+		shadowDrawCallback = NULL;
+		return 0;
+	}
+	if (*(u32*)address != original && *(u32*)address != replacement)
+		return 0;
+	shadowDrawCallback = callback;
+	if (*(u32*)address != (callback ? replacement : original))
+		*(u32*)address = callback ? replacement : original;
+	return 1;
+}
+
+
+/*
+ * NAME : gfxDrawShadowCapPolygon
+ * DESCRIPTION : Clip a cap on the CPU and submit it directly to the GS.
+ * NOTES : Leaves the VU1 program and draw-context cache untouched.
+ * ARGS : Convex world-space boundary and count.
+ * RETURN :
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
+static void gfxDrawShadowCapPolygon(const VECTOR* points, int count)
+{
+	Camera_t* camera = cameraGetCamera();
+	ViewContext* view = VIEW_CONTEXT;
+	VECTOR clip[GFX_SHADOW_POLYGON_MAX_POINTS + 8];
+	const VECTOR* matrix;
+	u32* packet;
+	u32** buffer;
+	u64* registers;
+	int i, component, axis;
+	if (!camera || !view || count < 3 || count > GFX_SHADOW_POLYGON_MAX_POINTS + 2)
+		return;
+	matrix = (const VECTOR*)&camera->hMtx;
+	for (i = 0; i < count; ++i) {
+		for (component = 0; component < 4; ++component) {
+			float value = matrix[3][component];
+			for (axis = 0; axis < 3; ++axis)
+				value += 1024.0f * matrix[axis][component] * (points[i][axis] - camera->pos[axis]);
+			clip[i][component] = value;
+		}
+	}
+	count = ((int (*)(VECTOR*, int))GetAddress(&vaShadowClipPolygon))(clip, count);
+	if (count < 3 || count > GFX_SHADOW_POLYGON_MAX_POINTS + 8)
+		return;
+	for (i = 0; i < count; ++i)
+		if (!(clip[i][3] > 0.000001f))
+			return;
+	gfxAddRegister(0x4c, ((u64)0x00ffffff << 32) | (*(u32*)SHADOW_FRAME >> 13) | 0x80000);
+	gfxAddRegister(0x47, 0x51001);
+	gfxAddRegister(0x42, 0x8000000044);
+	buffer = (u32**)GetAddress(&vaShadowBuffer);
+	packet = *buffer;
+	packet[0] = 0x10000000 | (count + 3);
+	packet[1] = 0;
+	packet[2] = 0x13000000;
+	packet[3] = 0x50000000 | (count + 3);
+	packet[4] = 0x8000 | (count + 2);
+	packet[5] = 0x10000000;
+	packet[6] = 0x0e;
+	packet[7] = 0;
+	registers = (u64*)(packet + 8);
+	registers[0] = 0x145; // Untextured triangle fan, alpha blending, context 1.
+	registers[1] = 0x00; // PRIM
+	registers[2] = ((u64)0x3f800000 << 32) | *(u32*)SHADOW_NEGATIVE_MASK;
+	registers[3] = 0x01; // RGBAQ
+	for (i = 0; i < count; ++i) {
+		union { float value; u32 bits; } x, y;
+		float inverseW = 1.0f / clip[i][3];
+		float z = clip[i][2] * view->ihmgScale[2] * inverseW + view->hvdf[2];
+		x.value = clip[i][0] * view->ihmgScale[0] * inverseW + view->hvdf[0] +
+			*(short*)SHADOW_VIEWPORT * 0.5f - 2048.0f + 786431.5f;
+		y.value = clip[i][1] * view->ihmgScale[1] * inverseW + view->hvdf[1] +
+			*(short*)(SHADOW_VIEWPORT + 2) * 0.5f - 2048.0f + 786431.5f;
+		if (z < 0)
+			z = 0;
+		else if (z > 16777215.0f)
+			z = 16777215.0f;
+		registers[4 + i * 2] = (x.bits & 0xffff) | ((u64)(y.bits & 0xffff) << 16) | ((u64)(u32)z << 32);
+		registers[5 + i * 2] = 0x05; // XYZ2
+	}
+	*buffer = packet + (count + 4) * 4;
+}
+
+/*
+ * NAME : gfxDrawShadowCaps
+ * DESCRIPTION : Close finite volume ends and the camera near-plane intersection.
+ * NOTES : Includes end-face edges, which the native side-only cap omits.
+ * ARGS : Boundary, count, axis, center, half-depth and frustum flags.
+ * RETURN :
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
+static void gfxDrawShadowCaps(const VECTOR* points, int count, VECTOR normal, float center, float halfDepth, u32 flags)
+{
+	Camera_t* camera = cameraGetCamera();
+	VECTOR ends[2][GFX_SHADOW_POLYGON_MAX_POINTS];
+	VECTOR cut[GFX_SHADOW_POLYGON_MAX_POINTS + 2];
+	float angles[GFX_SHADOW_POLYGON_MAX_POINTS + 2];
+	VECTOR nearNormal, midpoint = {0, 0, 0, 1}, right, up;
+	float planeOffset, length, height;
+	const VECTOR* matrix;
+	int row, i, j, component, cutCount = 0;
+	if (!camera)
+		return;
+	for (row = 0; row < 2; ++row) {
+		float plane = center + (row ? -halfDepth : halfDepth);
+		for (i = 0; i < count; ++i) {
+			float offset = plane - vector_innerproduct_unscaled(points[i], normal);
+			for (component = 0; component < 3; ++component)
+				ends[row][i][component] = points[i][component] + normal[component] * offset;
+			ends[row][i][3] = 1;
+		}
+	}
+	height = vector_innerproduct_unscaled(camera->pos, normal);
+	if (height > center + halfDepth)
+		gfxDrawShadowCapPolygon(ends[0], count);
+	else if (height < center - halfDepth)
+		gfxDrawShadowCapPolygon(ends[1], count);
+	if (!(flags & 0x20))
+		return;
+	// Match the native transform: 1024 * hMtx * (point - camera) + translation.
+	matrix = (const VECTOR*)&camera->hMtx;
+	for (component = 0; component < 3; ++component)
+		nearNormal[component] = 1024.0f * (matrix[component][2] + matrix[component][3]);
+	nearNormal[3] = 0;
+	length = vector_length(nearNormal);
+	if (!(length > 0.0001f))
+		return;
+	vector_scale(nearNormal, nearNormal, 1.0f / length);
+	planeOffset = (matrix[3][2] + matrix[3][3]) / length;
+	// Intersect all prism edges, including both finite end faces.
+	for (i = 0; i < count; ++i) {
+		for (row = 0; row < 3; ++row) {
+			const float* a = ends[row == 2 ? 0 : row][i];
+			const float* b = row == 2 ? ends[1][i] : ends[row][(i + 1) % count];
+			VECTOR delta, point;
+			float da, db, t;
+			vector_subtract(delta, a, camera->pos);
+			da = vector_innerproduct_unscaled(delta, nearNormal) + planeOffset;
+			vector_subtract(delta, b, camera->pos);
+			db = vector_innerproduct_unscaled(delta, nearNormal) + planeOffset;
+			if ((da < 0 && db < 0) || (da > 0 && db > 0) || fabsf(da - db) < 0.000001f)
+				continue;
+			t = da / (da - db);
+			for (component = 0; component < 3; ++component)
+				point[component] = a[component] + (b[component] - a[component]) * t;
+			point[3] = 1;
+			for (j = 0; j < cutCount; ++j) {
+				vector_subtract(delta, point, cut[j]);
+				if (vector_innerproduct_unscaled(delta, delta) < 0.000001f)
+					break;
+			}
+			if (j < cutCount)
+				continue;
+			if (cutCount >= GFX_SHADOW_POLYGON_MAX_POINTS + 2)
+				return;
+			vector_copy(cut[cutCount++], point);
+		}
+	}
+	if (cutCount < 3)
+		return;
+	for (i = 0; i < cutCount; ++i)
+		for (component = 0; component < 3; ++component)
+			midpoint[component] += cut[i][component] / cutCount;
+	vector_subtract(right, cut[0], midpoint);
+	vector_normalize(right, right);
+	vector_outerproduct(up, nearNormal, right);
+	for (i = 0; i < cutCount; ++i) {
+		VECTOR delta;
+		vector_subtract(delta, cut[i], midpoint);
+		angles[i] = atan2f(vector_innerproduct_unscaled(delta, up), vector_innerproduct_unscaled(delta, right));
+	}
+	for (i = 1; i < cutCount; ++i) {
+		VECTOR point;
+		float angle = angles[i];
+		vector_copy(point, cut[i]);
+		for (j = i; j > 0 && angles[j - 1] > angle; --j) {
+			angles[j] = angles[j - 1];
+			vector_copy(cut[j], cut[j - 1]);
+		}
+		angles[j] = angle;
+		vector_copy(cut[j], point);
+	}
+	// Keep the cut face just inside the view so the strip clipper retains it.
+	for (i = 0; i < cutCount; ++i)
+		for (component = 0; component < 3; ++component)
+			cut[i][component] += nearNormal[component] * 0.001f;
+	gfxDrawShadowCapPolygon(cut, cutCount);
+}
+
+/*
+ * NAME : gfxDrawShadowPolygon
+ * DESCRIPTION : Tint scene surfaces inside a projected polygon using native shadow stencils.
+ * NOTES : Call from a shadow-stage callback. Points describe a convex, ordered boundary.
+ * ARGS : points, count, projection direction, half-depth and RGBA color (alpha 0-128).
+ * RETURN : Nonzero when the projection was submitted.
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
+int gfxDrawShadowPolygon(const VECTOR* points, int count, VECTOR direction, float halfDepth, u32 color)
+{
+	VECTOR normal, plane0, plane1, extrusion;
+	VECTOR* scratch = (VECTOR*)0x70000000;
+	float area = 0, center = 0;
+	int i, component;
+	u32 flags;
+	void (*drawVolume)(int, u32);
+	u32 alpha = color >> 24;
+	u32** buffer;
+	u32* packet;
+	u32* volumePacket;
+	u32* end;
+	u32* vertexCount;
+	int positive, negative;
+	float length;
+	if (!isInGame() || !points || count < 3 || count > GFX_SHADOW_POLYGON_MAX_POINTS ||
+		!(halfDepth > 0) || !(color >> 24))
+		return 0;
+	length = vector_length(direction);
+	if (!(length > 0.0001f))
+		return 0;
+	vector_scale(normal, direction, 1.0f / length);
+	for (i = 0; i < count; ++i) {
+		VECTOR a, b, cross;
+		vector_subtract(a, points[i], points[0]);
+		vector_subtract(b, points[(i + 1) % count], points[0]);
+		vector_outerproduct(cross, a, b);
+		area += vector_innerproduct_unscaled(cross, normal);
+		center += vector_innerproduct_unscaled(points[i], normal);
+	}
+	if (!(fabsf(area) > 0.0001f))
+		return 0;
+	center /= count;
+	buffer = (u32**)GetAddress(&vaShadowBuffer);
+	if (!buffer)
+		return 0;
+	vertexCount = (u32*)GetAddress(&vaShadowVertexCount);
+	positive = *(u8*)SHADOW_CULL_FLIP ? 2 : 1;
+	negative = *(u8*)SHADOW_CULL_FLIP ? 1 : 2;
+
+	// The native shadow stage protects RGB before clearing its alpha stencil.
+	// FX callbacks may arrive with ordinary framebuffer writes enabled.
+	gfxAddRegister(0x4c, ((u64)0x00ffffff << 32) | (*(u32*)SHADOW_FRAME >> 13) | 0x80000);
+	((void (*)(void))GetAddress(&vaShadowClear))();
+	packet = *buffer;
+	packet[0] = 0x30000007;
+	packet[1] = SHADOW_VU_PROGRAM;
+	packet[2] = 0x13000000;
+	packet[3] = 0x50000007;
+	packet[4] = 0x30000003;
+	packet[5] = GetAddress(&vaShadowPacketB);
+	packet[6] = 0x13000000;
+	packet[7] = 0x50000003;
+	// Keep both DMA reference packets intact, then reserve the volume count tag.
+	volumePacket = packet + 8;
+	*buffer = packet + 12;
+	// The view offsets immediately precede the native shadow vertex count.
+	((float*)vertexCount)[-4] = *(short*)SHADOW_VIEWPORT * 0.5f - 2048.0f;
+	((float*)vertexCount)[-3] = *(short*)(SHADOW_VIEWPORT + 2) * 0.5f - 2048.0f;
+	((void (*)(float, VECTOR))GetAddress(&vaShadowSetup))(1000.0f, normal);
+	vector_copy(plane0, normal);
+	vector_copy(plane1, normal);
+	plane0[3] = -center - halfDepth;
+	plane1[3] = -center + halfDepth;
+	vector_scale(extrusion, normal, -1000.0f);
+	// The upper/lower volume pairs use a clockwise boundary around the plane normal.
+	for (i = 0; i <= count; ++i) {
+		int index = area > 0 ? (count - i) % count : i % count;
+		for (component = 0; component < 3; ++component) {
+			scratch[i * 2][component] = points[index][component];
+			scratch[i * 2 + 1][component] = points[index][component] + extrusion[component];
+		}
+		scratch[i * 2][3] = scratch[i * 2 + 1][3] = 1;
+	}
+	*vertexCount = count + 1;
+	((void (*)(VECTOR, VECTOR))GetAddress(&vaShadowProject))(plane0, plane1);
+	flags = ((u32 (*)(VECTOR*, int))GetAddress(&vaShadowTransform))(scratch, count + 1);
+	drawVolume = (void (*)(int, u32))GetAddress(flags ? &vaShadowVolume : &vaShadowVolumeUnclipped);
+	drawVolume(positive, *(u32*)SHADOW_POSITIVE_MASK);
+	drawVolume(negative, *(u32*)SHADOW_NEGATIVE_MASK);
+	end = *buffer;
+	volumePacket[0] = 0x10000000 | ((end - volumePacket) / 4 - 1);
+	volumePacket[1] = 0;
+	volumePacket[2] = 0;
+	volumePacket[3] = 0x50000000 | ((end - volumePacket) / 4 - 1);
+	gfxDrawShadowCaps(points, count, normal, center, halfDepth, flags);
+	gfxAddRegister(0x4c, (*(u32*)SHADOW_FRAME >> 13) | 0x80000);
+	gfxAddRegister(0x42, ((u64)(alpha > 128 ? 128 : alpha) << 32) | 0x64);
+	((void (*)(u64))GetAddress(&vaShadowFill))(color & 0x00ffffff);
+	gfxAddRegister(0x47, 0x5360b);
+	gfxAddRegister(0x42, 0x8000000044);
+	return 1;
 }

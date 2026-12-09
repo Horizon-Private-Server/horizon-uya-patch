@@ -336,8 +336,8 @@ MenuElem_ListData_t dataKothScoreLimit = {
 MenuElem_ListData_t dataKothHillDuration = {
     .value = &gameConfig.grKothHillDuration,
     .stateHandler = menuStateHandler_KOTH,
-    .count = 6,
-    .items = (const char * const[]) { "60", "90", "120", "180", "240", "300" }
+	.count = 7,
+	.items = (const char * const[]) { "60", "90", "120", "180", "240", "300", "0" }
 };
 
 // KOTH hill size scale options (XY). Order must match KOTH_HILL_SCALE_TABLE in koth/game.c.
@@ -583,7 +583,7 @@ MenuElem_t menuElementsGameSettings[] = {
   // { "Map Override", listActionHandler, menuStateAlwaysEnabledHandler, &dataCustomMaps, "Play on any of the custom maps from the Horizon Map Pack. Visit https://rac-horizon.com to download the map pack." },
 	{ gameModeOverrideLabel, gmOverrideListActionHandler, menuStateHandler_GameModeOverride, &dataCustomModes, "Change to one of the Horizon Custom Gamemodes." },
   { "KOTH Points", listActionHandler, menuStateHandler_KOTH, &dataKothScoreLimit, "Points to win (0 uses timer)." },
-  { "KOTH Hill Duration", listActionHandler, menuStateHandler_KOTH, &dataKothHillDuration, "Time a hill stays active." },
+  { "KOTH Hill Duration", listActionHandler, menuStateHandler_KOTH, &dataKothHillDuration, "Time a hill stays active. 0 keeps the first hill." },
   { "KOTH Hill Size", listActionHandler, menuStateHandler_KOTH, &dataKothHillSize, "Scale hill radius (XY)." },
   { "KOTH Outside Respawn Dist", listActionHandler, menuStateHandler_KOTH, &dataKothRespawnOutside, "Respawn distance while waiting." },
   { "KOTH Inside Respawn Dist", listActionHandler, menuStateHandler_KOTH, &dataKothRespawnInside, "Respawn distance when teammate holds hill." },
