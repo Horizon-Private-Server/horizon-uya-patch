@@ -1548,40 +1548,45 @@ int gfxIsInView(Player *player, VECTOR position)
     return output;
 }
 
+/*
+ * NAME : gfxWorldSpaceToScreenSpace
+ * DESCRIPTION : Project a visible world position into screen pixels.
+ * NOTES : Use the render camera, matching the native projection routine.
+ * ARGS : position: world position; x, y: output pixel coordinates.
+ * RETURN : One when the point is in front and within the screen margin.
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
 int gfxWorldSpaceToScreenSpace(VECTOR position, int * x, int * y)
 {
-    Player *player = playerGetFromSlot(0);
-    if (!player)
-        return 0;
-
+	Camera_t* camera;
 	VECTOR screenPos;
-    VECTOR toMoby;
-    VECTOR cameraDir = {player->camera->uMtx.v0[1], player->camera->uMtx.v1[1], player->camera->uMtx.v2[1], 0};
-    VECTOR offsetCamDir = {0, 0, 4, 0};
-    float scale = 0.0625;
+	float dx, dz, dy, depth;
+	float screenX, screenY;
+	if (!position || !x || !y || !isInGame() || !GetAddress(&vaWorldSpaceToScreenSpace))
+		return 0;
+	camera = cameraGetCamera();
+	if (!camera)
+		return 0;
 
-    vector_subtract(toMoby, position, player->camera->pos);
-    vector_normalize(toMoby, toMoby);
-    vector_add(offsetCamDir, cameraDir, offsetCamDir);
-    vector_normalize(offsetCamDir, offsetCamDir);
-    float dot = vector_innerproduct_unscaled(offsetCamDir, toMoby);
-    // dot needs to be negated when online.
-    if (dot > 0)
-        return 0;
-
-    // if(dot > 0) {
-    //     printf("\nlooking at moby");
-    // } else {
-    //     printf("\nhaha you're blind. :(");
-    //     return 0;
-    // }
+	// Native projection uses fMtx and (position - render camera position).
+	// Its homogeneous W is negative in front; do not bias it by world height.
+	dx = position[0] - camera->pos[0];
+	dz = position[1] - camera->pos[1];
+	dy = position[2] - camera->pos[2];
+	depth = dx * camera->fMtx.v0[3] + dz * camera->fMtx.v1[3] + dy * camera->fMtx.v2[3];
+	if (!(depth < -0.00001f))
+		return 0;
 
 	internal_WorldSpaceToScreenSpace(&screenPos, position);
-    *x = (int)((screenPos[0] - SCREEN->ofs_x) * scale);
-    *y = (int)((screenPos[1] - SCREEN->ofs_y) * scale);
-    if (*x < -64 || *x > SCREEN->lim_x + 64) return 0;
-    if (*y < -64 || *y > SCREEN->lim_y + 64) return 0;
-    return 1;
+	screenX = (screenPos[0] - SCREEN->ofs_x) * 0.0625f;
+	screenY = (screenPos[1] - SCREEN->ofs_y) * 0.0625f;
+	// Check floats before converting, including invalid projection results.
+	if (!(screenX >= -64 && screenX <= SCREEN->lim_x + 64) ||
+		!(screenY >= -64 && screenY <= SCREEN->lim_y + 64))
+		return 0;
+	*x = (int)screenX;
+	*y = (int)screenY;
+	return 1;
 }
 
 void gfxHelperDrawSprite_WS(VECTOR worldPosition, float w, float h, int texId, u32 color, enum TextAlign alignment)
