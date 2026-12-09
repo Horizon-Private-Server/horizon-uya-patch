@@ -55,7 +55,7 @@
 #define KOTH_NAME_MAX_LEN      (7)
 
 #ifndef KOTH_RING_WALL_FX
-#define KOTH_RING_WALL_FX FX_TIRE_TRACKS
+#define KOTH_RING_WALL_FX FX_VISIBOMB_HORIZONTAL_LINES
 #endif
 
 //TODO 1.1 is best at default scaling, but is a bit much if scaled 4x. Using less but may want to dynamically adjust 
@@ -352,10 +352,6 @@ void kothSetUserConfig(PatchConfig_t *config)
     int fxId = config ? (int)config->kothHillFxId : KOTH_RING_WALL_FX;
     if (fxId < 0 || fxId > 105)
         fxId = KOTH_RING_WALL_FX;
-#ifdef KOTH_DEBUG_HILLS
-	// Use the tested texture while validating hill geometry and UVs.
-	fxId = KOTH_RING_WALL_FX;
-#endif
     kothRingWallFx = fxId;
 }
 
@@ -1293,9 +1289,10 @@ static void drawHill(Moby* moby)
 				}
 				colors[layer][index] = ((int)((layer ? 0 : kothAlphaFarBase) * fade) << 24) | rgb;
 				colors[layer][index + 1] = ((int)(kothAlphaNearBase * fade) << 24) | rgb;
-				float v = 0.25f + (i * 0.5f - floorf(i * 0.5f)) * 0.5f;
-				uvs[layer][index] = (UV_t){hillScroll, v};
-				uvs[layer][index + 1] = (UV_t){hillScroll + (layer ? 0.3f : -0.3f), v};
+				// Original Visibomb orientation: U around the ring, V scrolling vertically.
+				float u = (float)i;
+				uvs[layer][index] = (UV_t){u, hillScroll + (layer ? -1.0f : 1.0f)};
+				uvs[layer][index + 1] = (UV_t){u, hillScroll};
 			}
 		}
 		gfxDrawStripInit();
