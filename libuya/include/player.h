@@ -546,6 +546,17 @@ typedef struct HeroAnimLayers { // 0x20
 	/* 0x1c */ int gadgetAttachedId;
 } HeroAnimLayers;
 
+/* Fixed-capacity UYA frame storage; only header.dataSizeQwords are active. */
+typedef struct heroAnimFrameBuffer { // 0x400
+	/* 0x000 */ mobyAnimFrameHeader_t header;
+	/* 0x010 */ u64 data[126]; // Packed 8-byte records, not floating-point poses.
+} __attribute__((aligned(16))) heroAnimFrameBuffer_t;
+
+typedef struct heroGadgetAnimFrameBuffer { // 0x100
+	/* 0x00 */ mobyAnimFrameHeader_t header;
+	/* 0x10 */ u64 data[30];
+} __attribute__((aligned(16))) heroGadgetAnimFrameBuffer_t;
+
 typedef struct HeroTweaker { // 0xb0
 	/* 0x00 */ struct Manipulator manip;
 	/* 0x40 */ VECTOR rot;
@@ -1163,7 +1174,7 @@ typedef struct Hero { // 0x4500
 	/*        */ char unk_2470[0x6];
 	/* 0x2476 */ char hitPoints;
 	/*        */ char unk_2477[0x9];
-	/*        */ short unk_2480;	 // Used if Flag is held
+	/* 0x2480 */ short noClank; // Hides the back gadget and suppresses its ledge-jump sound.
 	/* 0x2482 */ short unk_2482;
 	/* 0x2484 */ float skidDeceleration;
 	/* 0x2488 */ int mtxFxActive;
@@ -1178,10 +1189,10 @@ typedef struct Hero { // 0x4500
 	/* 0x24a0 */ short int chargeDoubleTapTimer;
 	/*        */ char unk_24a2;
 	/*        */ char unk_24a3;
-	/* 0x24a4 */ short int unkGadgetTimer_24a4;
+	/* 0x24a4 */ short int quickSelectInputDelayTimer; // Quick-select HUD input delay: 15 or 27 ticks.
 	/* 0x24a6 */ short int GadgetPADDelayTimer;
-	/* 0x24a8 */ short int unkGadgetTimer_24a8; // gets set when flag is captured.
-	/* 0x24aa */ char unk_24aa; // gets set when flag is captured.
+	/* 0x24a8 */ short int quickSelectSwapTimer; // 20-tick swap window; also started by DropFlag.
+	/* 0x24aa */ char quickSelectSwapPending; // Consumed when rotating quick-select weapons.
 	/*        */ char unk_24ab[0x1d];
 	/* 0x24c8 */ char canvasId;
 	/* 0x24c9 */ char isLocal2; // hides reticle/hud, does something with CTF Flag and setting to 0x32 shows save filed popup.
@@ -1194,7 +1205,7 @@ typedef struct Hero { // 0x4500
 	/* 0x24dc */ int rAmb;
 	/* 0x24e0 */ int gAmb;
 	/* 0x24e4 */ int bAmb;
-	/* 0x24e8 */ char unk_24e8[0x4];
+	/* 0x24e8 */ Moby *lastWeaponTarget; // Cached targeting result, also used when drawing player names.
 	/* 0x24ec */ struct tNW_GetHitMessage getHitMessage;
 	/* 0x24fc */ char isGetHitMsgPending;
 	/* 0x24fd */ char lookAndCrouch;
@@ -1232,14 +1243,10 @@ typedef struct Hero { // 0x4500
 	/* 0x255c */ tNW_PlayerStateMessage newStateMessage;
 	/* 0x2578 */ Moby *lastVehicleMoby;
 	/* 0x257c */ int iLastVehicleOffTime;
-	/* 0x2580 */ char animation_RightArm[0x3c0];
-	/* 0x2940 */ char animation_LeftArm[0x3c0];
-	/* 0x2D00 */ char animation_RightArm_Unk1[0x400];
-	/* 0x3100 */ char animation_RightArm_Unk2[0x400];
-	/* 0x3500 */ char animation_LeftArm_Unk1[0x400];
-	/* 0x3900 */ char animation_LeftArm_Unk2[0x400];
-	/* 0x3D00 */ char animation_Unk[0x540];
-	/*        */ char unk_4240[0xc0];
+	/* 0x2580 */ mobyJointPose_t armJointPoses[2][20]; // 0x3c0 per arm; shared by arm/firing blenders.
+	/* 0x2d00 */ heroAnimFrameBuffer_t armAnimFrames[2][2]; // Two source frames per arm, 0x800 per arm.
+	/* 0x3d00 */ heroAnimFrameBuffer_t weaponAnimFrame;
+	/* 0x4100 */ heroGadgetAnimFrameBuffer_t gadgetAnimFrames[2]; // Second frame spans 0x4200-0x42ff.
 	union {
 		struct {
 	/* 0x4300 */ int frameSentStick;

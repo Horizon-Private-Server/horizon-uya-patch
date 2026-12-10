@@ -307,6 +307,33 @@ struct Manipulator { // 0x40
 /* 0x30 */ VECTOR trans;
 };
 
+/*
+ * UYA arm-blender output: three quadwords per selected joint.
+ * The fourth scale/translation components may carry internal metadata.
+ * Recovered from Bakisi 0x00479f68 and 0x0047cba0; not a joint matrix.
+ */
+typedef struct mobyJointPose { // 0x30
+	/* 0x00 */ VECTOR rotation; // Quaternion.
+	/* 0x10 */ VECTOR scale;
+	/* 0x20 */ VECTOR translation;
+} mobyJointPose_t;
+
+/*
+ * UYA expanded animation-frame header (Bakisi 0x00477f90, 0x00513f20).
+ * Payload: one 8-byte quaternion per joint, then sparse scale and translation
+ * records. Offsets are bytes from the payload at 0x10, not from this header.
+ * These names describe UYA's format; dltypes.txt has no matching frame type.
+ */
+typedef struct mobyAnimFrameHeader { // 0x10
+	/* 0x00 */ float inverseDuration;
+	/* 0x04 */ u16 unk_04;
+	/* 0x06 */ u16 dataSizeQwords; // DMA payload length, excluding this header.
+	/* 0x08 */ u16 scaleOffset;
+	/* 0x0a */ u16 scaleCount;
+	/* 0x0c */ u16 translationOffset;
+	/* 0x0e */ u16 translationCount;
+} mobyAnimFrameHeader_t;
+
 struct MobyAnimLayer { // 0x20
 /* 0x00 */ struct MobySeq *animSeq;
 /* 0x04 */ float animSeqT;
