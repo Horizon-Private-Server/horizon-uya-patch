@@ -332,127 +332,171 @@ variableAddressCompact_t vaPlayerObfuscateWeaponAddr = {
 	.MarcadiaPalace = VA_COMPACT_OFFSET(0x003aa181, 0x003b1ac1),
 #endif
 };
+// Upgrade-kill bank verified against each regional multiplayer HUD decoder.
+variableAddressCompact_t vaPlayerObfuscateUpgradeKillsAddr = {
+#if UYA_PAL
+	.Lobby = 0,
+	.Bakisi = VA_COMPACT_BASE(0x003c2981),
+	.Hoven = VA_COMPACT_OFFSET(0x003c2981, 0x003c1fc1),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x003c2981, 0x003b9ec1),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x003c2981, 0x003b9c81),
+	.Metropolis = VA_COMPACT_OFFSET(0x003c2981, 0x003b9a01),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x003c2981, 0x003b9c41),
+	.CommandCenter = VA_COMPACT_OFFSET(0x003c2981, 0x003ca1c1),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x003c2981, 0x003ca5c1),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x003c2981, 0x003cad41),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x003c2981, 0x003ca2c1),
+#else
+	.Lobby = 0,
+	.Bakisi = VA_COMPACT_BASE(0x003c2ac1),
+	.Hoven = VA_COMPACT_OFFSET(0x003c2ac1, 0x003c2101),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x003c2ac1, 0x003ba001),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x003c2ac1, 0x003b9dc1),
+	.Metropolis = VA_COMPACT_OFFSET(0x003c2ac1, 0x003b9b41),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x003c2ac1, 0x003b9d81),
+	.CommandCenter = VA_COMPACT_OFFSET(0x003c2ac1, 0x003ca301),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x003c2ac1, 0x003ca701),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x003c2ac1, 0x003cae81),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x003c2ac1, 0x003ca401),
+#endif
+};
+
+/*
+ * NAME : playerDeobfuscate
+ * DESCRIPTION : Decodes an address-bound player token using its bank and format.
+ * NOTES : State/health store raw 32-bit bits; gadget/timer/upgrade kills store duplicated u16s.
+ * ARGS : src: token address; mode: bank and decoded value format.
+ * RETURN : Decoded bits, or zero for an empty token or unavailable mode/bank.
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
 u32 playerDeobfuscate(u32 src, DeobfuscateMode_e mode)
 {
-	u8 *i = src;
-	// i = address, *i = data
-    if (mode == 0) {
-        if (!*i)
-            return 0;
-    }
-
+	const u8 *token = (const u8 *)src;
 	Obfuscate_t stack;
+	int n;
+	u8 *data = (u8 *)&stack.data;
+	u32 decoded;
+	u32 high;
+
+	if (!token || !*token)
+		return 0;
+
+	stack.step = 3;
+	stack.max = 0x18;
 	switch (mode) {
-		case 0: { // state
-			stack.max = 0x28;
+		case DEOBFUSCATE_MODE_STATE: // Also DEOBFUSCATE_MODE_HEALTH: raw float bits.
 			stack.step = 5;
+			stack.max = 0x28;
 			stack.multiplyVal = 0xff;
-			stack.randData = GetAddress(&vaPlayerObfuscateAddr);
+			stack.randData = (u8 *)GetAddress(&vaPlayerObfuscateAddr);
 			break;
-		}
-		case 1: { // gadgets
-			stack.max = 0x18;
-			stack.step = 3;
+		case DEOBFUSCATE_MODE_GADGET:
 			stack.multiplyVal = 0xd1;
-    		stack.randData = GetAddress(&vaPlayerObfuscateWeaponAddr);
+			stack.randData = (u8 *)GetAddress(&vaPlayerObfuscateWeaponAddr);
 			break;
-		}
-		case 2: { // timers
-			stack.max = 0x18;
-			stack.step = 3;
+		case DEOBFUSCATE_MODE_TIMER:
 			stack.multiplyVal = 0xff;
-    		stack.randData = GetAddress(&vaPlayerObfuscateAddr);
+			stack.randData = (u8 *)GetAddress(&vaPlayerObfuscateAddr);
 			break;
-		}
+		case DEOBFUSCATE_MODE_UPGRADE_KILLS:
+			stack.multiplyVal = 0x81;
+			stack.randData = (u8 *)GetAddress(&vaPlayerObfuscateUpgradeKillsAddr);
+			break;
+		default:
+			return 0;
 	}
-	u8 *data = &stack.data;
-	int n = 0;
-	do {
-		u32 offset = (u32)((int)i - (u32)*i & 7) + n;
-		n += stack.step;
-        *data = stack.randData[(*i + (offset & 7) * stack.multiplyVal)];
-        ++data;
-	} while (n < stack.max);
-	stack.addr = (u32)((u32)stack.val ^ ((u32)(stack.addr) ^ (u32)i));
-	stack.val = (u32)stack.addr >> 0x10;
-	if (mode == 0) {
-		return stack.addr;
-	} else if (mode == 1) {
-        return stack.val & 0xff;
-	} else if (mode == 2) {
-		return stack.val;
-	} else {
-        return 0;
-    }
+	if (!stack.randData)
+		return 0;
+
+	for (n = 0; n < stack.max; n += stack.step)
+		*data++ = stack.randData[*token + ((src - *token + n) & 7) * stack.multiplyVal];
+
+	decoded = stack.val ^ stack.addr ^ src;
+	if (mode == DEOBFUSCATE_MODE_STATE)
+		return decoded;
+
+	// Match the native duplicated-halfword consistency check, including its division.
+	high = decoded >> 16;
+	return high / (((decoded ^ high) << 16) + 1);
 }
 
+/*
+ * NAME : playerObfuscate
+ * DESCRIPTION : Encodes a value into an address-bound player token.
+ * NOTES : Health converts the numeric input to float; other modes retain integer semantics.
+ * ARGS : src: token address; value: decoded value; mode: bank and value format.
+ * RETURN :
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
 void playerObfuscate(u32 src, int value, ObfuscateMode_e mode)
 {
+	Obfuscate_t stack;
+	u8 *token = (u8 *)src;
+	u8 *data = (u8 *)&stack.data;
+	u32 encodedValue = (u32)value;
+	u32 index;
+	u32 salt;
+	int n;
 	union {
 		float f;
-		u32 i;
-		u8 b;
-		union {
-			u16 s[2];
-			struct {
-				u16 low;
-				u16 high;
-			}
-		}
-	} v = {value};
-	Obfuscate_t stack;
-	u8 *i = src; // i: address, *i: value
-	u8 *data = &stack.data;
-    u8 *rData = &stack.randData;
-    switch (mode) {
-		case 0: { // states
+		u32 bits;
+	} health;
+
+	if (!token)
+		return;
+
+	stack.step = 3;
+	stack.max = 0x18;
+	switch (mode) {
+		case OBFUSCATE_MODE_HEALTH:
+			health.f = (float)value;
+			encodedValue = health.bits;
+			// Health and state use the same raw-32-bit storage format.
+		case OBFUSCATE_MODE_STATE:
 			stack.step = 5;
 			stack.max = 0x28;
 			stack.multiplyVal = 0xff;
-			stack.randData = GetAddress(&vaPlayerObfuscateAddr);
-			break;		}
-		case 1: { // health/hitPoints
-			value = *(u32*)&v.f;
-			stack.step = 5;
-			stack.max = 0x28;
-			stack.multiplyVal = 0xff;
-			stack.randData = GetAddress(&vaPlayerObfuscateAddr);
+			stack.randData = (u8 *)GetAddress(&vaPlayerObfuscateAddr);
 			break;
-		};
-		case 2: { // gadgets
-			value = (value & 0xffff | value << 0x10);
-			stack.max = 0x18;
-			stack.step = 3;
+		case OBFUSCATE_MODE_GADGET:
 			stack.multiplyVal = 0xd1;
-    		stack.randData = GetAddress(&vaPlayerObfuscateWeaponAddr);
+			stack.randData = (u8 *)GetAddress(&vaPlayerObfuscateWeaponAddr);
 			break;
-		}
-		case 3: { // timers
-			value = (value << 0x10);
-			stack.step = 3;
-			stack.max = 0x18;
+		case OBFUSCATE_MODE_TIMER:
 			stack.multiplyVal = 0xff;
-			stack.randData = GetAddress(&vaPlayerObfuscateAddr);
+			stack.randData = (u8 *)GetAddress(&vaPlayerObfuscateAddr);
 			break;
-		};
+		case OBFUSCATE_MODE_UPGRADE_KILLS:
+			stack.multiplyVal = 0x81;
+			stack.randData = (u8 *)GetAddress(&vaPlayerObfuscateUpgradeKillsAddr);
+			break;
+		default:
+			return;
 	}
-    // if (*i == 0) {
-    //     *(rData - 1) += 1;
-    //     *i = *(rData - 1);
-    // } else {
-    //     char a = *i;
-    //     *i = *rData;
-    //     *rData = a;
-    // }
-	u32 algo = *(u32*)(((u32)stack.randData - 0x1) + (((int)i * gameGetGSFrame()) % 0x1fe) * 4);
-	stack.addr = algo ^ (u32)i;
-	stack.val = algo ^ (u32)value;
-	int n = 0;
-	for (n; n < stack.max; n += stack.step) {
-		u32 offset = (u32)(((int)i - (u32)*i & 7) + n);
-		stack.randData[(*i + (offset & 7) * stack.multiplyVal)] = *data;
-		++data;
+	if (!stack.randData)
+		return;
+
+	if (stack.step == 3)
+		encodedValue = (u32)(u16)value | ((u32)(u16)value << 16);
+
+	// Every native bank allocates zero tokens and exchanges existing tokens.
+	if (!*token) {
+		++stack.randData[-1];
+		*token = stack.randData[-1];
+	} else {
+		u8 previousToken = *token;
+		*token = stack.randData[0];
+		stack.randData[0] = previousToken;
 	}
+
+	// Native mult/divu uses the low 32-bit product and an unsigned remainder.
+	// Bank sizes in words: state/timer 0x1fe, gadget 0x1a2, upgrade kills 0x102.
+	index = (src * (u32)gameGetGSFrame()) % (2 * (u32)stack.multiplyVal);
+	salt = ((u32 *)(stack.randData - 1))[index];
+	stack.addr = salt ^ src;
+	stack.val = salt ^ encodedValue;
+	for (n = 0; n < stack.max; n += stack.step)
+		stack.randData[*token + ((src - *token + n) & 7) * stack.multiplyVal] = *data++;
 }
 
 variableAddressCompact_t vaSetPlayerStateFunc = {
@@ -572,7 +616,7 @@ void playerSetHealth(Player * player, int health)
 
 int playerGetHealth(Player * player)
 {
-    u32 fHealth = playerDeobfuscate(&player->hitPoints, 0);
+    u32 fHealth = playerDeobfuscate(&player->hitPoints, DEOBFUSCATE_MODE_HEALTH);
     return *(float*)&fHealth;
 }
 
@@ -592,14 +636,14 @@ void playerSetMaxHealth(Player * player, int health)
 
 int playerGetMaxHealth(Player * player)
 {
-    u32 fMaxHP = playerDeobfuscate(&player->maxHP, 0);
+    u32 fMaxHP = playerDeobfuscate(&player->maxHP, DEOBFUSCATE_MODE_HEALTH);
     return *(float*)&fMaxHP;
 }
 
 //--------------------------------------------------------------------------------
 int playerGetRespawnTimer(Player * player)
 {
-    return playerDeobfuscate(&player->timers.resurrectWait, 2);
+    return playerDeobfuscate(&player->timers.resurrectWait, DEOBFUSCATE_MODE_TIMER);
 }
 
 //--------------------------------------------------------------------------------
@@ -612,7 +656,7 @@ int playerIsDead(Player * player)
 {
     // return player->pNetPlayer->pNetPlayerData->hitPoints <= 0;
     // int Health = (int)playerGetHealth(player) <= 0;
-    int State = playerDeobfuscate(&player->state, 0);
+    int State = playerDeobfuscate(&player->state, DEOBFUSCATE_MODE_STATE);
     int CurrentState = State == PLAYER_STATE_DEATH
         || State == PLAYER_STATE_DROWN
         || State == PLAYER_STATE_DEATH_FALL
@@ -824,24 +868,64 @@ void playerGiveRandomWeapons(Player * player, int amount)
     internal_GiveMeRandomWeapons(player, amount);
 }
 
+/*
+ * NAME : playerGetGadgetId
+ * DESCRIPTION : Returns the gadget ID in a quick-select slot.
+ * NOTES :
+ * ARGS : player: player instance; slot: quick-select index, 0 through 7.
+ * RETURN : Gadget ID, or zero for invalid input.
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
 int playerGetGadgetId(Player *player, int slot)
 {
-    return playerDeobfuscate(&player->quickSelect.Slot[slot], DEOBFUSCATE_MODE_GADGET);
+	if (!player || slot < 0 || slot >= 8)
+		return 0;
+	return playerDeobfuscate((u32)&player->quickSelect.Slot[slot], DEOBFUSCATE_MODE_GADGET) & 0xff;
 }
 
-int playerGetGadgetLevel(Player *player, int slot)
+/*
+ * NAME : playerGetGadgetLevel
+ * DESCRIPTION : Returns the weapon's upgrade-kill progress.
+ * NOTES :
+ * ARGS : player: player instance; gadgetId: base gadget ID, 0 through 15.
+ * RETURN : Upgrade-kill count, or zero for invalid input.
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
+int playerGetGadgetLevel(Player *player, int gadgetId)
 {
-    return playerDeobfuscate(&player->weaponMeter.Slot[slot], DEOBFUSCATE_MODE_GADGET);
+	if (!player || gadgetId < 0 || gadgetId >= 16)
+		return 0;
+	return (s16)playerDeobfuscate((u32)&player->gadgetBox.upgradeKills.Slot[gadgetId], DEOBFUSCATE_MODE_UPGRADE_KILLS);
 }
 
-int playerGetGadgetAmmo(Player *player, int slot)
+/*
+ * NAME : playerGetGadgetAmmo
+ * DESCRIPTION : Returns ammo for a base gadget ID.
+ * NOTES :
+ * ARGS : player: player instance; gadgetId: base gadget ID, 0 through 15.
+ * RETURN : Ammo, or zero for invalid input.
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
+int playerGetGadgetAmmo(Player *player, int gadgetId)
 {
-    return playerDeobfuscate(&player->weaponAmmo.Slot[slot], DEOBFUSCATE_MODE_GADGET);
+	if (!player || gadgetId < 0 || gadgetId >= 16)
+		return 0;
+	return playerDeobfuscate((u32)&player->gadgetBox.ammo.Slot[gadgetId], DEOBFUSCATE_MODE_GADGET);
 }
 
-int playerIsGadgetAvailable(Player *player, eGADGET_IDs gadget_id)
+/*
+ * NAME : playerIsGadgetAvailable
+ * DESCRIPTION : Tests whether the player owns a gadget.
+ * NOTES :
+ * ARGS : player: player instance; gadgetId: base gadget ID, 0 through 15.
+ * RETURN : Gadget bitmask if owned, otherwise zero.
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
+int playerIsGadgetAvailable(Player *player, eGADGET_IDs gadgetId)
 {
-    return playerDeobfuscate(&player->availableGadgets, DEOBFUSCATE_MODE_GADGET) & (1 << gadget_id);
+	if (!player || gadgetId < 0 || gadgetId >= 16)
+		return 0;
+	return playerDeobfuscate((u32)&player->gadgetBox.ownedGadgets, DEOBFUSCATE_MODE_GADGET) & (1 << gadgetId);
 }
 
 int playerHasShield(Player * player)

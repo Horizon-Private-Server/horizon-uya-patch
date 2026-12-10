@@ -74,28 +74,57 @@ typedef struct TweakersGravityBomb {
 /* 0x10 */ float mp_maxThrowSpeed;
 } TweakersGravityBomb_t;
 
-typedef struct WeaponQuickSelect {
-    char Slot[7];
-} WeaponQuickSelect;
+// Recent-weapon quick-select list in Hero, not the two-page radial menu.
+// The HUD draws its first three entries; the equip routine maintains eight.
+// Bakisi hud_QuickSelect_setIcons (0x00545d30) rebuilds a separate eight-entry
+// radial table at 0x003c3c90 + canvas * 0xe0 (entry size 0x1c) on page changes.
+// Radial slot:    0          1           2             3     4             5         6            7
+// Weapon page:   N60        GBomb       Rocket        Lava  Blitz         Mine      Flux         Morph
+// Utility page:  Swingshot  Holoshield  First person  empty Third person  follower  Lock strafe  empty
+// Gadget entries require ownership; the follower command is conditional.
+// These are 16 menu positions across two pages, not 16 adjacent Hero tokens.
+// Slot[0] is the most recently selected weapon; equipping reorders the list.
+// Decode entries with playerGetGadgetId(player, slot). Decoded base IDs:
+// 0 = empty, 1 = N60, 2 = Blitz, 3 = Flux, 4 = Rocket, 5 = GBomb,
+// 6 = Mine, 7 = Lava, 9 = Morph. The equip path also accepts 12 = Holo.
+// Decode quick-select IDs as u8; the decoded upper byte is not part of the ID.
+// Entries are address-bound obfuscation tokens; copying raw bytes between
+// slots does not correctly reorder weapons.
+typedef struct weaponQuickSelect {
+	/* 0x00 */ u8 Slot[8];
+} weaponQuickSelect_t;
 
-typedef struct Weapons {
-    union {
-        char Slot[12];
-        struct {
-            char N60;
-            char Blitz;
-            char Flux;
-            char Rocket;
-            char GBomb;
-            char Mine;
-            char Lava;
-            char Morph;
-            char Wrench;
-            char Swingshot;
-            char Holo;
-        }
-    }
-} Weapons;
+typedef weaponQuickSelect_t WeaponQuickSelect;
+
+// Gadget-ID-indexed obfuscation tokens, shared by ammo and upgrade progress.
+// Named members alias Slot[GADGET_ID_*]; IDs 8 and 13 remain unidentified.
+// Decode with the owning field's bank: ammo and upgradeKills use different banks.
+// Non-weapon gadget IDs still occupy slots; this does not imply they earn XP.
+typedef struct weapons { // 0x10
+	union {
+		/* 0x00 */ u8 Slot[16];
+		struct {
+			/* 0x00 */ u8 None;
+			/* 0x01 */ u8 N60;
+			/* 0x02 */ u8 Blitz;
+			/* 0x03 */ u8 Flux;
+			/* 0x04 */ u8 Rocket;
+			/* 0x05 */ u8 GBomb;
+			/* 0x06 */ u8 Mine;
+			/* 0x07 */ u8 Lava;
+			/* 0x08 */ u8 unk_08;
+			/* 0x09 */ u8 Morph;
+			/* 0x0a */ u8 Wrench;
+			/* 0x0b */ u8 Swingshot;
+			/* 0x0c */ u8 Holo;
+			/* 0x0d */ u8 unk_0d;
+			/* 0x0e */ u8 Gravityboots;
+			/* 0x0f */ u8 Chargeboots;
+		};
+	};
+} weapons_t;
+
+typedef weapons_t Weapons;
 
 // layout checked against the game (bakisi: flux_sendshot 0x00408b80 builds it, 0x00548894 reads ActiveTime at +4).
 // this used to have a char ExtraData at +4, which pushed every field after it 4 bytes too far:
@@ -110,17 +139,39 @@ struct tNW_GadgetEventMessage { // 0x24
 	/*  18 */ float TargetDir[3]; // flux: hit point relative to the hit moby (absolute if TargetUID is none)
 };
 
-typedef struct GadgetEvent { // 0x50
-	/*   0 */ unsigned char gadgetID;
-	/*   1 */ unsigned char cPlayerIndex;
-	/*   2 */ char cGadgetType;
-	/*   3 */ char gadgetEventType;
-	/*   4 */ int iActiveTime;
-	/*   8 */ unsigned int targetUID;
-	/*  10 */ VECTOR targetOffsetQuat;
-	/*  20 */ struct GadgetEvent* pNextGadgetEvent;
-	/*  24 */ struct tNW_GadgetEventMessage gadgetEventMsg;
-} GadgetEvent;
+typedef struct gadgetEvent { // 0x50, PS2 ABI
+	/* 0x00 */ s16 gadgetID;
+	/* 0x02 */ s8 cGadgetType;
+	/* 0x03 */ u8 gadgetEventType;
+	/* 0x04 */ int iActiveTime;
+	/* 0x08 */ u32 targetUID;
+	/* 0x10 */ VECTOR targetOffsetQuat;
+	/* 0x20 */ struct gadgetEvent *pNextGadgetEvent;
+	/* 0x24 */ struct tNW_GadgetEventMessage gadgetEventMsg;
+} gadgetEvent_t;
+
+typedef gadgetEvent_t GadgetEvent;
+
+struct Hero;
+
+// UYA inventory: parallel token arrays, not Deadlocked's GadgetEntry array.
+// Token decoding depends on both the field's address and its obfuscation bank.
+typedef struct gadgetBox { // 0x370, PS2 ABI
+	/* 0x000 */ u8 ownedGadgets; // Obfuscated 16-bit gadget-ID mask.
+	/* 0x001 */ u8 upgradedGadgets; // Obfuscated 16-bit gadget-ID mask.
+	/* 0x002 */ u8 actionFrame[16]; // Obfuscated 32-bit last-action time; separate bank.
+	/* 0x012 */ weapons_t ammo; // Obfuscated 16-bit ammo, indexed by gadget ID.
+	/* 0x022 */ weapons_t upgradeKills; // Separate bank; three qualifying kills upgrade a weapon.
+	/* 0x032 */ u8 unk_032[8];
+	/* 0x03a */ u8 eventSlotsAlignmentPadding[6]; // Inferred: aligns the VECTOR-bearing event pool to 0x10.
+	/* 0x040 */ gadgetEvent_t gadgetEventSlots[10];
+	/* 0x360 */ u8 cNumGadgetEvents;
+	/* 0x361 */ u8 eventListAlignmentPadding[3]; // Inferred: aligns the following PS2 pointer to 4 bytes.
+	/* 0x364 */ gadgetEvent_t *pNextGadgetEvent;
+	/* 0x368 */ struct Hero *pHero;
+	/* 0x36c */ s16 bButtonDown;
+	/* 0x36e */ s16 sButtonUpFrames;
+} gadgetBox_t;
 
 typedef struct GadgetDef { // 0x80
     /* 0x00 */ short int pickupTag;

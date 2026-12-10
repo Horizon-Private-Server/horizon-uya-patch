@@ -112,8 +112,8 @@ void disableWeaponPacks(void)
 }
 
 /*
- * NAME :		v2_Setting
- * DESCRIPTION :
+ * NAME :		v2_logic
+ * DESCRIPTION : Upgrade owned weapons that support V2.
  * NOTES :
  * ARGS : 
  * RETURN :
@@ -129,13 +129,14 @@ void v2_logic(void)
 		if (!player)
 			continue;
 
-		// Loop through each weapon slot
-		u8* slot = (u8*)(u32)player + 0x1a32;
-		for(j = 0; j < 8; ++j) {
-			// Check to see if the weapon slow has a weapon.
-			// If so, deofuscate the weapon id and give the player the upgrade.
-			if (slot[j] > 0)
-				playerGiveWeaponUpgrade(player, playerDeobfuscate(&slot[j], 1));
+		// Upgrade owned weapons, including those absent from the recent-weapon HUD list.
+		for (j = GADGET_ID_N60; j <= GADGET_ID_MORPH; ++j) {
+			if (!((1 << j) & (GADGET_BIT_N60 | GADGET_BIT_BLITZ | GADGET_BIT_FLUX |
+				GADGET_BIT_ROCKET | GADGET_BIT_GBOMB | GADGET_BIT_MINE |
+				GADGET_BIT_LAVA | GADGET_BIT_MORPH)))
+				continue;
+			if (playerIsGadgetAvailable(player, j))
+				playerGiveWeaponUpgrade(player, j);
 		}
 	}
 }

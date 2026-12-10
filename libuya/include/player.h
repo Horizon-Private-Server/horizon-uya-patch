@@ -208,6 +208,7 @@ typedef enum ObfuscateMode {
 	OBFUSCATE_MODE_HEALTH = 1,
 	OBFUSCATE_MODE_GADGET = 2,
 	OBFUSCATE_MODE_TIMER = 3,
+	OBFUSCATE_MODE_UPGRADE_KILLS = 4,
 } ObfuscateMode_e;
 
 typedef enum DeobfuscateMode {
@@ -215,6 +216,7 @@ typedef enum DeobfuscateMode {
 	DEOBFUSCATE_MODE_STATE = 0,
 	DEOBFUSCATE_MODE_GADGET = 1,
 	DEOBFUSCATE_MODE_TIMER = 2,
+	DEOBFUSCATE_MODE_UPGRADE_KILLS = 3,
 } DeobfuscateMode_e;
 
 typedef struct Obfuscate {
@@ -1121,27 +1123,17 @@ typedef struct Hero { // 0x4500
 	/* 0x1a16 */ char shieldTrigger;
 	/* 0x1a17 */ char curSeg;
 	/* 0x1a18 */ char handGadgetType;
-	/* 0x1a19 */ char externalUpdate;
-	/*        */ char unk_1a1a[0xb];
-	/* 0x1a25 */ char unk_1a25;
-	/* 0x1a26 */ char unk_1a26[0x8];
-	/*        */ char unk_1a2e[0x4];
-	/* 0x1a32 */ WeaponQuickSelect quickSelect;
-	/*        */ char unk_1a3a[0x6];
-	/* 0x1a40 */ char chargebootsSlot;
-	/* 0x1a41 */ char availableGadgets; // obfuscated bitmask
-	/*        */ char unk_1a42[0x11];
-	/* 0x1a53 */ Weapons weaponAmmo;
-	/*        */ char unk_1a5f[0x4];
-	/* 0x1a63 */ Weapons weaponMeter;
-	/*        */ char unk_1a6f[0x11];
-	/* 0x1a80 */ GadgetEvent gadgetEventSlots[10];
-	/*        */ int unk_1da0;
-	/* 0x1da4 */ GadgetEvent *pNextGadgetEvent;
-	/* 0x1da8 */ struct Hero *GadgetBox; // Doesn't work at all like Deadlocked's
-	/* 0x1dac */ short unk_1dac;
-	/* 0x1dae */ short unk_1dae;
-	/*        */ char unk_1db0[0x10];
+	// Six equipment slots; these fields use the selection obfuscation bank.
+	/* 0x1a19 */ u8 hudGadgets[6];
+	/* 0x1a1f */ u8 desiredGadgets[6];
+	/* 0x1a25 */ u8 preemptedGadgets[6];
+	/* 0x1a2b */ u8 restoreGadgetFlags[6];
+	/* 0x1a31 */ u8 loadingGadget;
+	/* 0x1a32 */ weaponQuickSelect_t quickSelect;
+	/* 0x1a3a */ u8 gadgetBoxAlignmentPadding[6]; // Inferred alignment gap, not radial-menu page 2; no direct accesses found.
+	/* 0x1a40 */ gadgetBox_t gadgetBox;
+	/* 0x1db0 */ s16 minesPendingExplode[2]; // Mine IDs; -1 means empty.
+	/* 0x1db4 */ u8 unk_1db4[12];
 	/* 0x1dc0 */ VECTOR failsafePosRing[32];
 	/* 0x1fc0 */ float rotZRing[32];
 	/* 0x2040 */ mtx3 gadgetRotRing[16];
@@ -1621,28 +1613,23 @@ void playerGiveRandomWeapons(Player * player, int amount);
 */
 u32 playerDeobfuscate(u32 src, DeobfuscateMode_e mode);
 int playerGetRespawnTimer(Player *player);
-int playerGetGadetId(Player *player, int slot);
-int playerGetGadgetLevel(Player *player, int slot);
-int playerGetGadgetAmmo(Player *player, int slot);
+int playerGetGadgetId(Player *player, int slot);
+// Returns upgrade-kill progress from gadgetBox.upgradeKills, not the upgrade flag.
+int playerGetGadgetLevel(Player *player, int gadgetId);
+// Ammo is indexed by gadget ID, not quick-select position.
+int playerGetGadgetAmmo(Player *player, int gadgetId);
 
 // returns bitmask of gadget if available
 int playerIsGadgetAvailable(Player *player, eGADGET_IDs gadgetId);
 
 /*
-* NAME :		playerDeobfuscate
-* DESCRIPTION : Deobfuscates given player struct item.
-* NOTES :
-* ARGS : 
-*      src    	:            Destination source of needed obfuscated data.
-*	   value	:			Value/Data to be obfuscated
-* 							Ex: &player->hitPoints, &player->state
-* 		mode	:			0: Used for: Player State, other.
-*							1: Used For: Health/hitPoints
-* 							2: Used for: Weapon IDs, other.
-* 							3: Used for: Player Timers.
-* RETURN :
-* AUTHOR :			Troy "Metroynome" Pruitt
-*/
+ * NAME : playerObfuscate
+ * DESCRIPTION : Encodes a value into an address-bound player token.
+ * NOTES : Use OBFUSCATE_MODE_UPGRADE_KILLS for gadgetBox.upgradeKills.Slot[gadgetId].
+ * ARGS : src: token address; value: decoded value; mode: ObfuscateMode_e bank/format.
+ * RETURN :
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
 void playerObfuscate(u32 src, int value, ObfuscateMode_e mode);
 
 /*

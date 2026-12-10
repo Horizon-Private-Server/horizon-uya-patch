@@ -321,8 +321,8 @@ void playerSyncForceWrench(Player* player)
   // the equip code picks the pending gadget (obfuscated, 0x1a1f) over weaponHeldId,
   // and refuses to spawn while the pending and current (0x1a19) ids disagree.
   // that is how the old weapon ended up back in the slot. a zero byte reads as "none".
-  *(char*)((u32)player + 0x1a19) = 0;
-  *(char*)((u32)player + 0x1a1f) = 0;
+	player->hudGadgets[0] = 0;
+	player->desiredGadgets[0] = 0;
 
   // spawn the wrench, keep the player's held weapon as it was
   int heldId = player->weaponHeldId;
@@ -670,7 +670,7 @@ void playerSyncHandlePlayerState(Player* player)
     // because the wrench was busy, and then every later request is dropped: the copy keeps the wrench for good.
     // clear the pending id once so the next request starts a real swap. a zero byte reads as "none".
     data->WrenchForced = 0;
-    *(char*)((u32)player + 0x1a1f) = 0;
+		player->desiredGadgets[0] = 0;
   }
 
   // vehicle exit
@@ -1037,12 +1037,6 @@ void playerSyncBroadcastPlayerState(Player* player)
     }
   }
 
-  // WONTDO - uya doesn't seem to care, wont do
-  // sync gadget level
-  /*
-  if (msg.GadgetId >= 0 && msg.GadgetId < 32)
-    msg.GadgetLevel = player->GadgetBox->Gadgets[msg.GadgetId].Level;
-  */ 
   netBroadcastCustomAppMessage(connection, CUSTOM_MSG_PLAYER_SYNC_STATE_UPDATE, sizeof(msg), &msg);
 }
 

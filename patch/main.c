@@ -642,7 +642,7 @@ void patchDeadJumping(void)
 		Player * player = players[i];
 		if (player->isLocal && (playerIsDead(player) || playerGetHealth(player) <= 0)) {
 			// get current player state
-			int PlayerState = playerDeobfuscate(&player->state, 0);
+			int PlayerState = playerDeobfuscate((u32)&player->state, DEOBFUSCATE_MODE_STATE);
 			// if player is on bolt crank, set player state to idle.
 			if (PlayerState == PLAYER_STATE_BOLT_CRANK)
 				playerSetPlayerState(player, PLAYER_STATE_IDLE);
@@ -928,7 +928,7 @@ void patchResurrectWeaponOrdering_HookWeaponStripMe(Player * player)
 	if (player->isLocal) {
 		int index = player == playerGetFromSlot(1);
 		for (i = 0; i < 3; ++i)
-			weaponOrderBackup[index][i] = playerDeobfuscate(&player->quickSelect.Slot[i], 1);
+			weaponOrderBackup[index][i] = playerGetGadgetId(player, i);
 	}
 
 	// call hooked WeaponStripMe function after backup
@@ -948,7 +948,7 @@ static int setDefaultWeaponOrder(Player* player)
 	int i;
 	u8 weapons = 0;
 	for (i = 0; i < 3; ++i) {
-		switch (playerDeobfuscate(&player->quickSelect.Slot[i], 1)) {
+		switch (playerGetGadgetId(player, i)) {
 			case GADGET_ID_GBOMB: weapons |= 1; break;
 			case GADGET_ID_BLITZ: weapons |= 2; break;
 			case GADGET_ID_FLUX: weapons |= 4; break;
@@ -985,7 +985,7 @@ void patchResurrectWeaponOrdering_HookGiveMeRandomWeapons(Player* player, int we
 		if (!weapon)
 			return;
 		for (j = 0; j < 3; ++j) {
-			if (!(matched & (1 << j)) && weapon == playerDeobfuscate(&player->quickSelect.Slot[j], 1)) {
+			if (!(matched & (1 << j)) && weapon == playerGetGadgetId(player, j)) {
 				matched |= 1 << j;
 				break;
 			}
@@ -1538,7 +1538,7 @@ void customFlagLogic(Moby* flagMoby)
             continue;
 
         // Don't allow input from players whom are dead
-        if (playerDeobfuscate(&player->stateType, 0) == PLAYER_TYPE_DEATH)
+        if (playerDeobfuscate((u32)&player->stateType, DEOBFUSCATE_MODE_STATE) == PLAYER_TYPE_DEATH)
             continue;
 
         // skip player if they've only been alive for < 180ms
@@ -1550,7 +1550,7 @@ void customFlagLogic(Moby* flagMoby)
 			continue;
 
     	// skip player if in vehicle
-		if (player->vehicle && playerDeobfuscate(&player->state, 0) == PLAYER_STATE_VEHICLE)
+		if (player->vehicle && playerDeobfuscate((u32)&player->state, DEOBFUSCATE_MODE_STATE) == PLAYER_STATE_VEHICLE)
 			continue;
 
         // skip if player is on teleport pad

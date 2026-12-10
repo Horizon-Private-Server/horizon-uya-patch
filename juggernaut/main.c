@@ -86,7 +86,6 @@
 #define CROWN_MSG_ID_SHIELD             (CUSTOM_MSG_ID_GAME_MODE_START + 1)
 
 // Upgrade only valid weapon IDs decoded from populated inventory slots.
-#define JUGGERNAUT_WEAPON_SLOT_COUNT    (8)
 
 // Billboard frame textures require a temporary per-map getter swap.
 extern variableAddressCompact_t vaGetFrameTex;
@@ -911,38 +910,33 @@ static void juggySweepStrayShields(void)
 // remote occupancy is reconstructed by playersync rather than sent directly.
 static int juggyIsRiding(Player * player)
 {
-    int state = playerDeobfuscate((u32)&player->state, 0);
+    int state = playerDeobfuscate((u32)&player->state, DEOBFUSCATE_MODE_STATE);
     return player->vehicle
         || state == PLAYER_STATE_VEHICLE
         || state == PLAYER_STATE_TURRET_DRIVER;
 }
 #endif
 
-// Upgrade guarded inventory entries using the established patch V2 path.
+/*
+ * NAME : juggyUpgradeOwnedWeapons
+ * DESCRIPTION : Upgrade owned weapons that support V2.
+ * NOTES : Ownership is independent of the recent-weapon HUD list.
+ * ARGS : player
+ * RETURN :
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
 static void juggyUpgradeOwnedWeapons(Player * player)
 {
-    u8 * slots = (u8*)((u32)player + 0x1a32);
-    u32 upgradedMask = 0;
-    int i;
-
-    for (i = 0; i < JUGGERNAUT_WEAPON_SLOT_COUNT; ++i) {
-        if (!slots[i])
-            continue;
-
-        int weaponId = playerDeobfuscate((u32)&slots[i], DEOBFUSCATE_MODE_GADGET);
-        u32 weaponBit = (weaponId > 0 && weaponId < 32) ? (1u << weaponId) : 0;
-
-        // Reject non-V2 weapons and failed guarded-value decodes.
-        if (!(weaponBit & (GADGET_BIT_N60 | GADGET_BIT_BLITZ | GADGET_BIT_FLUX |
-                           GADGET_BIT_ROCKET | GADGET_BIT_GBOMB | GADGET_BIT_MINE |
-                           GADGET_BIT_LAVA | GADGET_BIT_MORPH)))
-            continue;
-        if (upgradedMask & weaponBit)
-            continue;
-
-        playerGiveWeaponUpgrade(player, weaponId);
-        upgradedMask |= weaponBit;
-    }
+	int weaponId;
+	for (weaponId = GADGET_ID_N60; weaponId <= GADGET_ID_MORPH; ++weaponId) {
+		u32 weaponBit = 1 << weaponId;
+		if (!(weaponBit & (GADGET_BIT_N60 | GADGET_BIT_BLITZ | GADGET_BIT_FLUX |
+			GADGET_BIT_ROCKET | GADGET_BIT_GBOMB | GADGET_BIT_MINE |
+			GADGET_BIT_LAVA | GADGET_BIT_MORPH)))
+			continue;
+		if (playerIsGadgetAvailable(player, weaponId))
+			playerGiveWeaponUpgrade(player, weaponId);
+	}
 }
 
 static void processPlayer(Player * player)
