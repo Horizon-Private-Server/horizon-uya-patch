@@ -912,8 +912,7 @@ static int juggyIsRiding(Player * player)
 {
     int state = playerDeobfuscate((u32)&player->state, DEOBFUSCATE_MODE_STATE);
     return player->vehicle
-        || state == PLAYER_STATE_VEHICLE
-        || state == PLAYER_STATE_TURRET_DRIVER;
+        || state == PLAYER_STATE_VEHICLE;
 }
 #endif
 

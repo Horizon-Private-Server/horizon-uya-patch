@@ -658,11 +658,8 @@ int playerIsDead(Player * player)
     // int Health = (int)playerGetHealth(player) <= 0;
     int State = playerDeobfuscate(&player->state, DEOBFUSCATE_MODE_STATE);
     int CurrentState = State == PLAYER_STATE_DEATH
-        || State == PLAYER_STATE_DROWN
         || State == PLAYER_STATE_DEATH_FALL
         || State == PLAYER_STATE_DEATHSAND_SINK
-        || State == PLAYER_STATE_LAVA_DEATH
-        || State == PLAYER_STATE_DEATH_NO_FALL
         || State == PLAYER_STATE_WAIT_FOR_RESURRECT
         || State == PLAYER_STATE_ICEWATER_FREEZE
         ;
@@ -674,11 +671,8 @@ int playerStateIsDead(int state)
     // return player->pNetPlayer->pNetPlayerData->hitPoints <= 0;
     // int Health = (int)playerGetHealth(player) <= 0;
     int CurrentState = state == PLAYER_STATE_DEATH
-        || state == PLAYER_STATE_DROWN
         || state == PLAYER_STATE_DEATH_FALL
         || state == PLAYER_STATE_DEATHSAND_SINK
-        || state == PLAYER_STATE_LAVA_DEATH
-        || state == PLAYER_STATE_DEATH_NO_FALL
         || state == PLAYER_STATE_WAIT_FOR_RESURRECT
         || state == PLAYER_STATE_ICEWATER_FREEZE
         ;

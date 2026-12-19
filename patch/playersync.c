@@ -699,7 +699,6 @@ void playerSyncHandlePlayerState(Player* player)
     switch (playerState)
     {
       case PLAYER_STATE_VEHICLE: 
-      case PLAYER_STATE_TURRET_DRIVER:
       {
         if (data->LastState != playerState) break;
 
