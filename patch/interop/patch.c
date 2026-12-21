@@ -1470,3 +1470,172 @@ VariableAddress_t vaFluxIllumination2_Addr = {
 	.MarcadiaPalace = 0x00408220,
 #endif
 };
+
+variableAddressCompact_t vaFluxBeamColor = {
+#if UYA_PAL
+	.Lobby = 0x00551c30,
+	.Bakisi = VA_COMPACT_BASE(0x004099b0),
+	.Hoven = VA_COMPACT_OFFSET(0x004099b0, 0x00409318),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x004099b0, 0x00401210),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x004099b0, 0x004005f0),
+	.Metropolis = VA_COMPACT_OFFSET(0x004099b0, 0x003ff1b0),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x004099b0, 0x003fbf98),
+	.CommandCenter = VA_COMPACT_OFFSET(0x004099b0, 0x0040a3a0),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x004099b0, 0x0040c300),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x004099b0, 0x0040bf08),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x004099b0, 0x0040af80),
+#else
+	.Lobby = 0x005512e0,
+	.Bakisi = VA_COMPACT_BASE(0x00409310),
+	.Hoven = VA_COMPACT_OFFSET(0x00409310, 0x00408bf8),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x00409310, 0x00400af0),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x00409310, 0x003fff30),
+	.Metropolis = VA_COMPACT_OFFSET(0x00409310, 0x003feb10),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x00409310, 0x003fb898),
+	.CommandCenter = VA_COMPACT_OFFSET(0x00409310, 0x00409ce8),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x00409310, 0x0040bc48),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x00409310, 0x0040b850),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x00409310, 0x0040a8c8),
+#endif
+};
+
+variableAddressCompact_t vaFluxShotDrawFunc = {
+#if UYA_PAL
+	.Lobby = 0x00551660,
+	.Bakisi = VA_COMPACT_BASE(0x004093e0),
+	.Hoven = VA_COMPACT_OFFSET(0x004093e0, 0x00408d48),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x004093e0, 0x00400c40),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x004093e0, 0x00400020),
+	.Metropolis = VA_COMPACT_OFFSET(0x004093e0, 0x003febe0),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x004093e0, 0x003fb9c8),
+	.CommandCenter = VA_COMPACT_OFFSET(0x004093e0, 0x00409dd0),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x004093e0, 0x0040bd30),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x004093e0, 0x0040b938),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x004093e0, 0x0040a9b0),
+#else
+	.Lobby = 0x00550d10,
+	.Bakisi = VA_COMPACT_BASE(0x00408d40),
+	.Hoven = VA_COMPACT_OFFSET(0x00408d40, 0x00408628),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x00408d40, 0x00400520),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x00408d40, 0x003ff960),
+	.Metropolis = VA_COMPACT_OFFSET(0x00408d40, 0x003fe540),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x00408d40, 0x003fb2c8),
+	.CommandCenter = VA_COMPACT_OFFSET(0x00408d40, 0x00409718),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x00408d40, 0x0040b678),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x00408d40, 0x0040b280),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x00408d40, 0x0040a2f8),
+#endif
+};
+
+variableAddressCompact_t vaFluxRegDrawCount = {
+#if UYA_PAL
+	.Lobby = 0x00000000,
+	.Bakisi = VA_COMPACT_BASE(0x00247f0c),
+	.Hoven = VA_COMPACT_OFFSET(0x00247f0c, 0x0024810c),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x00247f0c, 0x0024800c),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x00247f0c, 0x00247e8c),
+	.Metropolis = VA_COMPACT_OFFSET(0x00247f0c, 0x00247f0c),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x00247f0c, 0x00247e8c),
+	.CommandCenter = VA_COMPACT_OFFSET(0x00247f0c, 0x00247a8c),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x00247f0c, 0x00247b8c),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x00247f0c, 0x00247b8c),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x00247f0c, 0x00247b8c),
+#else
+	.Lobby = 0x00000000,
+	.Bakisi = VA_COMPACT_BASE(0x0024808c),
+	.Hoven = VA_COMPACT_OFFSET(0x0024808c, 0x0024828c),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x0024808c, 0x0024818c),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x0024808c, 0x0024800c),
+	.Metropolis = VA_COMPACT_OFFSET(0x0024808c, 0x0024808c),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x0024808c, 0x0024800c),
+	.CommandCenter = VA_COMPACT_OFFSET(0x0024808c, 0x00247c0c),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x0024808c, 0x00247d0c),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x0024808c, 0x00247d0c),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x0024808c, 0x00247d0c),
+#endif
+};
+
+variableAddressCompact_t vaFluxRegDrawFuncs = {
+#if UYA_PAL
+	.Lobby = 0x00000000,
+	.Bakisi = VA_COMPACT_BASE(0x0025aa00),
+	.Hoven = VA_COMPACT_OFFSET(0x0025aa00, 0x0025ab40),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x0025aa00, 0x0025aa40),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x0025aa00, 0x0025a8c0),
+	.Metropolis = VA_COMPACT_OFFSET(0x0025aa00, 0x0025a900),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x0025aa00, 0x0025a8c0),
+	.CommandCenter = VA_COMPACT_OFFSET(0x0025aa00, 0x0025a480),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x0025aa00, 0x0025a5c0),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x0025aa00, 0x0025a600),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x0025aa00, 0x0025a580),
+#else
+	.Lobby = 0x00000000,
+	.Bakisi = VA_COMPACT_BASE(0x0025ab80),
+	.Hoven = VA_COMPACT_OFFSET(0x0025ab80, 0x0025acc0),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x0025ab80, 0x0025abc0),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x0025ab80, 0x0025aa40),
+	.Metropolis = VA_COMPACT_OFFSET(0x0025ab80, 0x0025aa80),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x0025ab80, 0x0025aa40),
+	.CommandCenter = VA_COMPACT_OFFSET(0x0025ab80, 0x0025a600),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x0025ab80, 0x0025a740),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x0025ab80, 0x0025a780),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x0025ab80, 0x0025a700),
+#endif
+};
+
+variableAddressCompact_t vaFluxDrawDispatchA = {
+#if UYA_PAL
+	.Lobby = 0x00000000,
+	.Bakisi = VA_COMPACT_BASE(0x00455eb4),
+	.Hoven = VA_COMPACT_OFFSET(0x00455eb4, 0x00457a34),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x00455eb4, 0x0044e834),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x00455eb4, 0x0044c3f4),
+	.Metropolis = VA_COMPACT_OFFSET(0x00455eb4, 0x0044b734),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x00455eb4, 0x00448f34),
+	.CommandCenter = VA_COMPACT_OFFSET(0x00455eb4, 0x00449bb4),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x00455eb4, 0x0044c434),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x00455eb4, 0x0044b734),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x00455eb4, 0x0044b0b4),
+#else
+	.Lobby = 0x00000000,
+	.Bakisi = VA_COMPACT_BASE(0x00454e44),
+	.Hoven = VA_COMPACT_OFFSET(0x00454e44, 0x00456904),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x00454e44, 0x0044d744),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x00454e44, 0x0044b384),
+	.Metropolis = VA_COMPACT_OFFSET(0x00454e44, 0x0044a6c4),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x00454e44, 0x00447e44),
+	.CommandCenter = VA_COMPACT_OFFSET(0x00454e44, 0x00448c84),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x00454e44, 0x0044b4c4),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x00454e44, 0x0044a804),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x00454e44, 0x0044a144),
+#endif
+};
+
+variableAddressCompact_t vaFluxDrawDispatchB = {
+#if UYA_PAL
+	.Lobby = 0x00000000,
+	.Bakisi = VA_COMPACT_BASE(0x004dddec),
+	.Hoven = VA_COMPACT_OFFSET(0x004dddec, 0x004dff04),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x004dddec, 0x004d57dc),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x004dddec, 0x004d2f74),
+	.Metropolis = VA_COMPACT_OFFSET(0x004dddec, 0x004d22c4),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x004dddec, 0x004cfb5c),
+	.CommandCenter = VA_COMPACT_OFFSET(0x004dddec, 0x004cfb24),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x004dddec, 0x004d23a4),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x004dddec, 0x004d16a4),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x004dddec, 0x004d1024),
+#else
+	.Lobby = 0x00000000,
+	.Bakisi = VA_COMPACT_BASE(0x004db744),
+	.Hoven = VA_COMPACT_OFFSET(0x004db744, 0x004dd79c),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x004db744, 0x004d30b4),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x004db744, 0x004d08cc),
+	.Metropolis = VA_COMPACT_OFFSET(0x004db744, 0x004cfc1c),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x004db744, 0x004cd434),
+	.CommandCenter = VA_COMPACT_OFFSET(0x004db744, 0x004cd5bc),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x004db744, 0x004cfdfc),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x004db744, 0x004cf13c),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x004db744, 0x004cea7c),
+#endif
+};
+

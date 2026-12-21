@@ -68,6 +68,8 @@ typedef struct PatchConfig {
   char preferredGameServer;
   char controllerDeadzone;
   char wrenchAimAssist;
+  char fluxShotColor;
+  char fluxGlowColor;
 
   // Non-serialized config values
   char kothScrollSpeed;
@@ -149,6 +151,8 @@ typedef struct PatchPatches {
 	char holidays;
 	char rankTable;
 	char colorsExtTable;
+	char fluxShotColor;
+	char fluxGlowColor;
 } PatchPatches_t;
 
 typedef struct CustomMapDef {

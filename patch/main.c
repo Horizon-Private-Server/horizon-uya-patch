@@ -189,6 +189,8 @@ PatchConfig_t config __attribute__((section(".config"))) = {
 	.hypershotEquipButton = 0,
 	.disableDpadMovement = 0,
 	.hideFluxReticle = 0,
+	.fluxShotColor = 0,
+	.fluxGlowColor = 0,
 	.dlStyleFlips = 0,
 	.enableTeamInfo = 0,
 	.preferredGameServer = 0,
@@ -2598,6 +2600,577 @@ void patchHideFluxReticle(void)
 	}
 }
 
+static u32 fluxColorList[15] = {
+	0x00804000,     // Vanilla      (128,64,0)
+	0x000000FA,     // Red          (250,0,0)
+	0x0000F200,     // Green        (0,242,0)
+	0x00FF0000,     // Blue         (0,0,255)
+	0x00000000,     // Black        (0,0,0)
+	0x00FFFFFF,     // White        (255,255,255)
+	0x00800080,     // Purple       (128,0,128)
+	0x00AC5AFF,     // Pink         (255,90,172)
+	0x0000FFFF,     // Yellow       (255,255,0)
+	0x00FFA000,     // Light Blue   (0,160,255)
+	0x0035C835,     // Light Green  (53,200,53)
+	0x004747FF,     // Light Red    (255,71,71)
+	0x0000007D,     // Dark Red     (125,0,0)
+	0x00005A00,     // Dark Green   (0,90,0)
+	0x008B0000,     // Dark Blue    (0,0,139)
+};
+
+/*
+ * NAME :		applyFluxBeamColor
+ * DESCRIPTION :	Writes a colour into the beam trail's three colour pairs.
+ * NOTES :
+ *          The trail builds the colour from two immediates; only the immediate halves
+ *          are replaced because the register numbers differ between builds.
+ * ARGS :
+ *          anchor: the base `lui` of the beam renderer
+ *          color:  0x00RRGGBB
+ * RETURN :
+ * AUTHOR :			Philip762
+ */
+static void applyFluxBeamColor(u32 anchor, u32 color)
+{
+	u32 want;
+
+	want = (*(u32*)(anchor + 0x00) & 0xFFFF0000) | (color >> 16);
+	POKE_U32(anchor + 0x00, want);
+
+	want = (*(u32*)(anchor + 0x0C) & 0xFFFF0000) | (color & 0xFFFF);
+	POKE_U32(anchor + 0x0C, want);
+
+	want = (*(u32*)(anchor + 0x38) & 0xFFFF0000) | (color >> 16);
+	POKE_U32(anchor + 0x38, want);
+
+	want = (*(u32*)(anchor + 0x40) & 0xFFFF0000) | (color & 0xFFFF);
+	POKE_U32(anchor + 0x40, want);
+
+	want = (*(u32*)(anchor + 0x44) & 0xFFFF0000) | (color >> 16);
+	POKE_U32(anchor + 0x44, want);
+
+	want = (*(u32*)(anchor + 0x4C) & 0xFFFF0000) | (color & 0xFFFF);
+	POKE_U32(anchor + 0x4C, want);
+}
+
+/*
+ * NAME :		applyFluxGlowColor
+ * DESCRIPTION :	Writes a colour into the beam's four glow colour pairs.
+ * ARGS :
+ *          anchor: the base `lui` of the beam renderer
+ *          color:  0x00RRGGBB
+ * RETURN :
+ * AUTHOR :			Philip762
+ */
+static void applyFluxGlowColor(u32 anchor, u32 color)
+{
+	static const u16 sites[4][2] = {
+		{ 0x668, 0x66C },
+		{ 0x754, 0x760 },
+		{ 0x844, 0x850 },
+		{ 0x9A0, 0x9AC },
+	};
+	u32 want;
+	int i;
+
+	for (i = 0; i < 4; ++i) {
+		want = (*(u32*)(anchor + sites[i][0]) & 0xFFFF0000) | (color >> 16);
+		POKE_U32(anchor + sites[i][0], want);
+
+		want = (*(u32*)(anchor + sites[i][1]) & 0xFFFF0000) | (color & 0xFFFF);
+		POKE_U32(anchor + sites[i][1], want);
+	}
+}
+
+/*
+ * NAME :		fluxMapInScope
+ * DESCRIPTION :	Returns 1 when this build has a verified beam anchor.
+ */
+static int fluxMapInScope(void)
+{
+	return GetAddress(&vaFluxBeamColor) != 0;
+}
+
+#define FLUX_SHOT_OWNER_OFFSET (0x3C)
+
+static const u32 fluxBeamVanilla = 0x00804000;
+static const u32 fluxGlowVanilla = 0x00804020;
+
+static char fluxPlayerBeam[GAME_MAX_PLAYERS];
+static char fluxPlayerGlow[GAME_MAX_PLAYERS];
+
+/* Last colours sent; -1 forces the first in-game tick to broadcast. */
+static int fluxColorLastBeam = -1;
+static int fluxColorLastGlow = -1;
+
+/*
+ * NAME :		fluxColorResolve
+ * DESCRIPTION :	Resolves beam and glow preset indices into colour words.
+ * NOTES :
+ *          Index 0 (or an out of range index) is the engine's vanilla colour.
+ * ARGS :
+ *          beam/glow:        preset indices
+ *          outBeam/outGlow:  receive the colour words
+ * RETURN :
+ * AUTHOR :			Philip762
+ */
+static void fluxColorResolve(int beam, int glow, u32 *outBeam, u32 *outGlow)
+{
+	if (beam < 0 || beam >= 14)
+		beam = 0;
+	else if (beam >= 4)
+		beam++; /* the shot list skips the palette's Black entry */
+
+	*outBeam = (beam > 0 && beam < 15) ? fluxColorList[beam] : fluxBeamVanilla;
+	*outGlow = (glow > 0 && glow < 15) ? fluxColorList[glow] : fluxGlowVanilla;
+}
+
+/*
+ * NAME :		fluxPlayerIndexFromPtr
+ * DESCRIPTION :	Maps a Player to the id its colours are stored under.
+ * NOTES :
+ *          The id is the engine's camera settings index (PlayerId), the same value
+ *          the send path broadcasts. It is range checked because it comes from a
+ *          moby's pVar block.
+ * ARGS :
+ *          owner: the player to identify
+ * RETURN :		player id (0..GAME_MAX_PLAYERS-1), or -1
+ * AUTHOR :			Philip762
+ */
+static int fluxPlayerIndexFromPtr(Player *owner)
+{
+	int id;
+
+	if (owner == 0)
+		return -1;
+
+	id = (int)owner->fps.vars.camSettingsIndex;
+
+	if (id < 0 || id >= GAME_MAX_PLAYERS)
+		return -1;
+
+	return id;
+}
+
+/*
+ * NAME :		onFluxColorsRemote
+ * DESCRIPTION :	Stores a broadcast colour choice for one player.
+ * ARGS :
+ *          connection: unused
+ *          data:       PlayerFluxColors_t
+ * RETURN :		payload size
+ * AUTHOR :			Philip762
+ */
+int onFluxColorsRemote(void *connection, void *data)
+{
+	PlayerFluxColors_t *msg = (PlayerFluxColors_t*)data;
+
+	(void)connection;
+
+	if (data == 0)
+		return sizeof(PlayerFluxColors_t);
+
+	if (msg->PlayerIdx < 0 || msg->PlayerIdx >= GAME_MAX_PLAYERS)
+		return sizeof(PlayerFluxColors_t);
+
+	fluxPlayerBeam[(int)msg->PlayerIdx] = msg->Beam;
+	fluxPlayerGlow[(int)msg->PlayerIdx] = msg->Glow;
+
+	return sizeof(PlayerFluxColors_t);
+}
+
+/*
+ * NAME :		patchFluxColorSync
+ * DESCRIPTION :	Broadcasts the local player's Flux colours to the other clients.
+ * NOTES :
+ *          Sent when the config changes; the sender identifies itself with its
+ *          camera settings index (PlayerId).
+ * ARGS :
+ * RETURN :
+ * AUTHOR :			Philip762
+ */
+void patchFluxColorSync(void)
+{
+	void *connection = netGetDmeServerConnection();
+	Player *local = playerGetFromSlot(0);
+	PlayerFluxColors_t msg;
+	int beam = config.fluxShotColor;
+	int glow = config.fluxGlowColor;
+	int playerId;
+
+	if (!isInGame())
+		return;
+
+	if (!fluxMapInScope())
+		return;
+
+	if (connection == 0 || local == 0)
+		return;
+
+	if (beam == fluxColorLastBeam && glow == fluxColorLastGlow)
+		return;
+
+	fluxColorLastBeam = beam;
+	fluxColorLastGlow = glow;
+
+	playerId = (int)local->fps.vars.camSettingsIndex;
+	if (playerId < 0 || playerId >= GAME_MAX_PLAYERS)
+		return;
+
+	msg.PlayerIdx = (char)playerId;
+	msg.Beam = (char)beam;
+	msg.Glow = (char)glow;
+	netBroadcastCustomAppMessage(connection, CUSTOM_MSG_ID_PLAYER_FLUX_COLORS,
+	                             sizeof(msg), &msg);
+}
+
+#define FLUX_REG_MAX 0x40
+#define FLUX_REGDRAW_ARR_GAP     (0x100)
+#define FLUX_REGDRAW_MAX     (0x40)
+
+/* Destination of the RunDrawRoutines call the dispatch hook replaced. */
+static u32 fluxDispatchTarget = 0;
+
+typedef struct {
+	Moby *moby;
+	void (*callback)(Moby*);
+} FluxRegEntry_t;
+
+static FluxRegEntry_t fluxRegTable[FLUX_REG_MAX];
+
+static FluxRegEntry_t *fluxRegSlot(Moby *moby)
+{
+	return &fluxRegTable[((u32)moby >> 4) & (FLUX_REG_MAX - 1)];
+}
+
+/* The original draw callback for a moby we wrapped, or 0. */
+static void (*fluxRegLookup(Moby *moby))(Moby*)
+{
+	FluxRegEntry_t *e;
+
+	if (moby == 0)
+		return 0;
+
+	e = fluxRegSlot(moby);
+	if (e->moby != moby)
+		return 0;
+
+	return e->callback;
+}
+
+/* Set while a remote shot's colours are in the immediates. */
+static int fluxColorSwapped = 0;
+
+/*
+ * Per-frame snapshot of the addresses the draw phase needs, taken in the update phase
+ * (GetAddress is indexed by the current map and must not be called from the draw phase).
+ */
+static int fluxScopeCached = 0;
+static u32 fluxShotDrawCached = 0;
+static u32 fluxBeamAnchorCached = 0;
+static u32 fluxRegDrawCached = 0;
+static u32 fluxRegDrawFuncsCached = 0;
+
+/*
+ * NAME :		fluxApplyOwnerColors
+ * DESCRIPTION :	Writes a shot owner's colours into the beam and glow immediates.
+ * NOTES :
+ *          Returns 1 if it wrote, 0 for a local or unknown owner (the configured
+ *          colours are already in the immediates then).
+ * ARGS :
+ *          anchor: address of the beam colour immediates
+ *          owner:  the player who fired the shot
+ * RETURN :		1 if the immediates were changed
+ * AUTHOR :			Philip762
+ */
+static int fluxApplyOwnerColors(u32 anchor, Player *owner)
+{
+	u32 beam;
+	u32 glow;
+	int slot;
+
+	if (anchor == 0 || owner == 0 || owner->isLocal)
+		return 0;
+
+	slot = fluxPlayerIndexFromPtr(owner);
+	if (slot < 0)
+		return 0;
+
+	fluxColorResolve(fluxPlayerBeam[slot], fluxPlayerGlow[slot], &beam, &glow);
+	applyFluxBeamColor(anchor, beam);
+	applyFluxGlowColor(anchor, glow);
+	fluxColorSwapped = 1;
+
+	return 1;
+}
+
+/*
+ * NAME :		fluxRestoreLocalIfSwapped
+ * DESCRIPTION :	Puts the local player's colours back after a remote shot has drawn.
+ * NOTES :
+ *          Must run after the original draw call: the beam and glow renderers are
+ *          called from inside it.
+ * ARGS :
+ * RETURN :
+ * AUTHOR :			Philip762
+ */
+static void fluxRestoreLocalIfSwapped(void)
+{
+	u32 anchor;
+	u32 beam;
+	u32 glow;
+
+	if (!fluxColorSwapped)
+		return;
+
+	fluxColorSwapped = 0;
+
+	anchor = fluxBeamAnchorCached;
+	if (anchor == 0)
+		return;
+
+	fluxColorResolve(config.fluxShotColor, config.fluxGlowColor, &beam, &glow);
+	applyFluxBeamColor(anchor, beam);
+	applyFluxGlowColor(anchor, glow);
+}
+
+/*
+ * NAME :		onFluxShotDraw
+ * DESCRIPTION :	Draws the Flux shot, with the firing player's colours when remote.
+ * NOTES :
+ *          Writes the owner's colours into the immediates before the original draw
+ *          call and restores the local colours after it. A local shot is left alone.
+ * ARGS :
+ *          moby:     the shot
+ *          original: the engine's own shot draw callback
+ * RETURN :
+ * AUTHOR :			Philip762
+ */
+static void onFluxShotDraw(Moby *moby, void (*original)(Moby*))
+{
+	int swapped = 0;
+
+	if (moby == 0) {
+		if (original != 0)
+			original(moby);
+		return;
+	}
+
+	if (moby->pVar != 0) {
+		Player *owner = *(Player**)((char*)moby->pVar + FLUX_SHOT_OWNER_OFFSET);
+		if (owner != 0 && !owner->isLocal)
+			swapped = fluxApplyOwnerColors(fluxBeamAnchorCached, owner);
+	}
+
+	if (original != 0)
+		original(moby);
+
+	if (swapped)
+		fluxRestoreLocalIfSwapped();
+}
+
+/*
+ * NAME :		onFluxDrawWrapper
+ * DESCRIPTION :	The draw callback the engine calls instead of the shot's own one.
+ * ARGS :
+ *          moby: the shot
+ * RETURN :
+ * AUTHOR :			Philip762
+ */
+static void onFluxDrawWrapper(Moby *moby)
+{
+	void (*original)(Moby*) = fluxRegLookup(moby);
+
+	if (original == 0) {
+		original = (void (*)(Moby*))fluxShotDrawCached;
+		if (original == 0)
+			return;
+
+		{
+			FluxRegEntry_t *e = fluxRegSlot(moby);
+			e->moby = moby;
+			e->callback = original;
+		}
+	}
+
+	onFluxShotDraw(moby, original);
+}
+
+/*
+ * NAME :		fluxRunDrawScan
+ * DESCRIPTION :	Redirects the registered Flux shot draw callbacks to onFluxDrawWrapper.
+ * NOTES :
+ *          Called right before the engine dispatches the registered draw table: the
+ *          table is rebuilt (count zeroed, entries re-registered) every frame, so a
+ *          write made from the update phase does not survive.
+ * ARGS :
+ * RETURN :
+ * AUTHOR :			Philip762
+ */
+static void fluxRunDrawScan(void)
+{
+	volatile u32 *funcs;
+	volatile u32 *mobys;
+	u32 shotDraw = fluxShotDrawCached;
+	u32 base = fluxRegDrawCached;
+	u32 funcsAddr = fluxRegDrawFuncsCached;
+	u32 count;
+	u32 i;
+
+	if (!fluxScopeCached || shotDraw == 0 || base == 0 || funcsAddr == 0)
+		return;
+
+	count = *(volatile u32*)base;
+	if (count > FLUX_REGDRAW_MAX)
+		count = FLUX_REGDRAW_MAX;
+
+	funcs = (volatile u32*)funcsAddr;
+	mobys = (volatile u32*)(funcsAddr + FLUX_REGDRAW_ARR_GAP);
+
+	for (i = 0; i < count; ++i) {
+		FluxRegEntry_t *e;
+
+		if (funcs[i] != shotDraw)
+			continue;
+
+		e = fluxRegSlot((Moby*)mobys[i]);
+		e->moby = (Moby*)mobys[i];
+		e->callback = (void (*)(Moby*))shotDraw;
+		funcs[i] = (u32)&onFluxDrawWrapper;
+	}
+}
+
+/*
+ * NAME :		onFluxPreDrawDispatch
+ * DESCRIPTION :	Runs before the engine dispatches the registered draw table.
+ * NOTES :
+ *          Replaces `jal RunDrawRoutines` at the two dispatch sites. Refreshes the
+ *          shot callbacks and then calls the original dispatcher.
+ * ARGS :
+ * RETURN :
+ * AUTHOR :			Philip762
+ */
+static void onFluxPreDrawDispatch(void)
+{
+	void (*runDrawRoutines)(void) = (void (*)(void))fluxDispatchTarget;
+
+	fluxRunDrawScan();
+
+	if (runDrawRoutines != 0)
+		runDrawRoutines();
+}
+
+/*
+ * NAME :		fluxInstallDrawDispatchHook
+ * DESCRIPTION :	Redirects the two RunDrawRoutines call sites at onFluxPreDrawDispatch.
+ * NOTES :
+ *          Each site is a `jal` with a nop delay slot; every precondition is checked
+ *          before the word is replaced.
+ * ARGS :
+ * RETURN :
+ * AUTHOR :			Philip762
+ */
+static void fluxInstallDrawDispatchHook(void)
+{
+	u32 sites[2];
+	u32 selfJal = ADDR2JAL((u32)&onFluxPreDrawDispatch);
+	u32 i;
+
+	sites[0] = GetAddress(&vaFluxDrawDispatchA);
+	sites[1] = GetAddress(&vaFluxDrawDispatchB);
+
+	for (i = 0; i < 2; ++i) {
+		u32 site = sites[i];
+		volatile u32 *slot;
+		u32 insn;
+		u32 target;
+
+		if (site == 0)
+			continue;
+
+		slot = (volatile u32*)site;
+		insn = *slot;
+
+		if (insn == selfJal)
+			continue;
+
+		if ((insn >> 26) != 0x03)
+			continue;
+
+		if (*(volatile u32*)(site + 4) != 0x00000000)
+			continue;
+
+		target = JAL2ADDR(insn);
+		if (target < 0x00100000 || target >= 0x02000000)
+			continue;
+
+		fluxDispatchTarget = target;
+		HOOK_JAL(site, &onFluxPreDrawDispatch);
+		FlushCache(0);
+		FlushCache(2);
+	}
+}
+
+/*
+ * NAME :		patchFluxShotColor
+ * DESCRIPTION :	Applies the configured Flux beam and glow colours.
+ * NOTES :
+ *          Writes only when the config changed; the values are the immediates of the
+ *          per-map beam renderer.
+ * ARGS :
+ * RETURN :
+ * AUTHOR :			Philip762
+ */
+void patchFluxShotColor(void)
+{
+	u32 anchor = GetAddress(&vaFluxBeamColor);
+	u32 beam;
+	u32 glow;
+	int changedBeam;
+	int changedGlow;
+
+	if (!isInGame())
+		return;
+
+	if (!fluxMapInScope())
+		return;
+
+	if (anchor == 0)
+		return;
+
+	changedBeam = config.fluxShotColor != patched.fluxShotColor;
+	changedGlow = config.fluxGlowColor != patched.fluxGlowColor;
+
+	/* out of range preset indices would index out of bounds in fluxColorResolve */
+	if (config.fluxShotColor < 0 || config.fluxShotColor >= 14) {
+		config.fluxShotColor = 0;
+		changedBeam = 1;
+		patched.fluxShotColor = -1;
+	}
+
+	if (config.fluxGlowColor < 0 || config.fluxGlowColor >= 15) {
+		config.fluxGlowColor = 0;
+		changedGlow = 1;
+		patched.fluxGlowColor = -1;
+	}
+
+	if (!changedBeam && !changedGlow)
+		return;
+
+	fluxColorResolve(config.fluxShotColor, config.fluxGlowColor, &beam, &glow);
+
+	if (changedBeam) {
+		patched.fluxShotColor = config.fluxShotColor;
+		applyFluxBeamColor(anchor, beam);
+	}
+
+	if (changedGlow) {
+		patched.fluxGlowColor = config.fluxGlowColor;
+		applyFluxGlowColor(anchor, glow);
+	}
+}
+
+
 /*
  * NAME :		patchControllerDeadzone
  * DESCRIPTION : Applies the configured analog stick deadzone.
@@ -3523,6 +4096,8 @@ int main(void)
 		hasInitialized = isInGame() ? 2 : 1;
 	}
 
+	config.preferredGameServer = 0;
+
 
 	// auto enable pad input to prevent freezing when popup shows
 	if (isInMenus() && lastMenuInvokedTime > 0 && (gameGetTime() - lastMenuInvokedTime) > TIME_SECOND) {
@@ -3534,6 +4109,17 @@ int main(void)
   	// netInstallCustomMsgHandler(CUSTOM_MSG_ID_CLIENT_RESPONSE_DATE_SETTINGS, &onServerTimeResponse);
 	netInstallCustomMsgHandler(CUSTOM_MSG_ID_PLAYER_VOTED_TO_END, &onClientVoteToEndRemote);
 	netInstallCustomMsgHandler(CUSTOM_MSG_ID_VOTE_TO_END_STATE_UPDATED, &onClientVoteToEndStateUpdateRemote);
+	netInstallCustomMsgHandler(CUSTOM_MSG_ID_PLAYER_FLUX_COLORS, &onFluxColorsRemote);
+
+	fluxScopeCached = fluxMapInScope();
+	fluxShotDrawCached = fluxScopeCached ? GetAddress(&vaFluxShotDrawFunc) : 0;
+	fluxBeamAnchorCached = fluxScopeCached ? GetAddress(&vaFluxBeamColor) : 0;
+	fluxRegDrawCached = fluxScopeCached ? GetAddress(&vaFluxRegDrawCount) : 0;
+	fluxRegDrawFuncsCached = fluxScopeCached ? GetAddress(&vaFluxRegDrawFuncs) : 0;
+
+	fluxInstallDrawDispatchHook();
+	fluxRunDrawScan();
+
 	
 	healthBoxTick();
 
@@ -3709,6 +4295,9 @@ int main(void)
 		// Patch hiding of Flux Reticle
 		patchHideFluxReticle();
 
+		patchFluxColorSync();
+		patchFluxShotColor();
+
 		if (config.hypershotEquipButton)
 			hypershotEquipButton();
 
@@ -3811,8 +4400,12 @@ int main(void)
 				configTrySendGameConfig();
 			}
 
-			if (!isInStaging)
+			if (!isInStaging) {
 				memset(&patched, 0, sizeof(PatchPatches_t));
+				patched.fluxShotColor = -1;
+				patched.fluxGlowColor = -1;
+			}
+
 
 			isInStaging = 1;
 		} else {

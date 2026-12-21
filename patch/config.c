@@ -326,6 +326,26 @@ const char* CustomModeShortNames[] = {
   [CUSTOM_MODE_KOTH] "KOTH"
 };
 
+MenuElem_ListData_t dataFluxShotColor = {
+    .value = &config.fluxShotColor,
+    .stateHandler = NULL,
+    .count = 14,
+    .items = (const char * const[]) {
+      "Vanilla", "Red", "Green", "Blue", "White", "Purple", "Pink", "Yellow",
+      "Light Blue", "Light Green", "Light Red", "Dark Red", "Dark Green", "Dark Blue"
+    }
+};
+
+MenuElem_ListData_t dataFluxGlowColor = {
+    .value = &config.fluxGlowColor,
+    .stateHandler = NULL,
+    .count = 15,
+    .items = (const char * const[]) {
+      "Vanilla", "Red", "Green", "Blue", "Black", "White", "Purple", "Pink", "Yellow",
+      "Light Blue", "Light Green", "Light Red", "Dark Red", "Dark Green", "Dark Blue"
+    }
+};
+
 MenuElem_ListData_t dataKothScoreLimit = {
     .value = &gameConfig.grKothScoreLimit,
     .stateHandler = menuStateHandler_KOTH,
@@ -534,8 +554,7 @@ MenuElem_t menuElementsGeneral[] = {
 #ifdef MAPBOOTELF
   { "Boot Map Downloader", buttonActionHandler, menuStateHandler_BootMapDownloaderStateHandler, downloadMapUpdatesSelectHandler },
 #endif
-  { "Game Server (Host)", listActionHandler, menuStateAlwaysEnabledHandler, &dataGameServers, "Which game server you'd like to use when creating a game. Takes effect the next time you create a game." },
-
+  // { "Game Server (Host)", listActionHandler, menuStateAlwaysEnabledHandler, &dataGameServers, "Which game server you'd like to use when creating a game. Takes effect the next time you create a game." },
   // { "Install Custom Maps on Login", toggleActionHandler, menuStateAlwaysEnabledHandler, &config.enableAutoMaps },
 #if SCAVENGER_HUNT
   { "Participate in Scavenger Hunt", toggleInvertedActionHandler, menuStateScavengerHuntEnabledHandler, &config.disableScavengerHunt, "If you see this option, there is a Horizon scavenger hunt active. Enabling this will spawn random Horizon bolts in game. Collect the most to win the hunt!" },
@@ -555,6 +574,8 @@ MenuElem_t menuElementsGeneral[] = {
   { "Field of View", rangeActionHandler, menuStateAlwaysEnabledHandler, &dataFieldOfView },
   { "FPS Counter", toggleActionHandler, menuStateAlwaysEnabledHandler, &config.enableFpsCounter, "Toggles the in game FPS counter." },
   { "Hide Flux Reticle", toggleActionHandler, menuStateAlwaysEnabledHandler, &config.hideFluxReticle, "Hide the Flux's reticle to show how tough you really are!" },
+  { "Flux Decoration Color", listActionHandler, menuStateAlwaysEnabledHandler, &dataFluxShotColor, "Recolours the decoration drawn around the Flux Rifle's beam. Not available on every map." },
+  { "Flux Beam Color", listActionHandler, menuStateAlwaysEnabledHandler, &dataFluxGlowColor, "Recolours the Flux Rifle's beam. Not available on every map." },
   { "Hypershot Equip Button", listActionHandler, menuStateAlwaysEnabledHandler, &dataHypershotEquipButton, "The button that you will press to take out the hypershot." },
   { "Level of Detail", listActionHandler, menuStateAlwaysEnabledHandler, &dataLevelOfDetail },
   { "Player Sync Rate", listActionHandler, menuStateAlwaysEnabledHandler, &dataPlayerSyncRate, "Adjusts new player sync update frequency. High sends every tick, Very Low sends least often." },

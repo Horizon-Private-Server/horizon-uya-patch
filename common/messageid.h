@@ -182,6 +182,11 @@ enum CustomMessageId
 	CUSTOM_MSG_ID_HEALTH_BOX = 37,
 
     /*
+     * Flux colour presets chosen by a player, broadcast to the other clients.
+     */
+    CUSTOM_MSG_ID_PLAYER_FLUX_COLORS = 38,
+
+    /*
      * Start of custom message ids reserved for custom game modes.
      */
     CUSTOM_MSG_ID_GAME_MODE_START = 100,
@@ -284,5 +289,11 @@ typedef struct ClientSetClientTypeRequest {
   int ClientType;
   u8 mac[6];
 } ClientSetClientTypeRequest_t;
+
+typedef struct PlayerFluxColors {
+  char PlayerIdx;
+  char Beam;
+  char Glow;
+} PlayerFluxColors_t;
 
 #endif // _MESSAGEID_H_
