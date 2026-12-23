@@ -191,6 +191,7 @@ PatchConfig_t config __attribute__((section(".config"))) = {
 	.hideFluxReticle = 0,
 	.fluxShotColor = 0,
 	.fluxGlowColor = 0,
+	.fluxOtherColors = 1,
 	.dlStyleFlips = 0,
 	.enableTeamInfo = 0,
 	.preferredGameServer = 0,
@@ -2892,6 +2893,9 @@ static int fluxApplyOwnerColors(u32 anchor, Player *owner)
 	if (anchor == 0 || owner == 0 || owner->isLocal)
 		return 0;
 
+	if (!config.fluxOtherColors)
+		return 0;
+
 	slot = fluxPlayerIndexFromPtr(owner);
 	if (slot < 0)
 		return 0;
@@ -3018,6 +3022,9 @@ static void fluxRunDrawScan(void)
 	u32 i;
 
 	if (!fluxScopeCached || shotDraw == 0 || base == 0 || funcsAddr == 0)
+		return;
+
+	if (!config.fluxOtherColors)
 		return;
 
 	count = *(volatile u32*)base;
@@ -4095,8 +4102,6 @@ int main(void)
 		// In-game reloads already displayed download progress; consume the lobby notice.
 		hasInitialized = isInGame() ? 2 : 1;
 	}
-
-	config.preferredGameServer = 0;
 
 
 	// auto enable pad input to prevent freezing when popup shows

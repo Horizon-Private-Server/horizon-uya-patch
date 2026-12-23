@@ -70,6 +70,7 @@ typedef struct PatchConfig {
   char wrenchAimAssist;
   char fluxShotColor;
   char fluxGlowColor;
+  char fluxOtherColors;
 
   // Non-serialized config values
   char kothScrollSpeed;
