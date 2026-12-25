@@ -120,6 +120,7 @@ void runSpectate(void);
 #endif
 
 void patchControllerDeadzone(void);
+void patchInputLag(int isMultiplayer);
 
 #ifdef SCAVENGER_HUNT
 void scavHuntRun(void);
@@ -192,6 +193,7 @@ PatchConfig_t config __attribute__((section(".config"))) = {
 	.fluxShotColor = 0,
 	.fluxGlowColor = 0,
 	.fluxOtherColors = 1,
+	.inputLag = 0,
 	.dlStyleFlips = 0,
 	.enableTeamInfo = 0,
 	.preferredGameServer = 0,
@@ -3230,6 +3232,121 @@ void patchControllerDeadzone(void)
 }
 
 /*
+ * NAME :		patchInputLag
+ * DESCRIPTION :	Applies the configured controller input delay (the pad lag ring depth).
+ * NOTES :
+ *          PAD+0x568 (lagFrames) is the depth of the 7 slot history ring the pad
+ *          processor publishes analog[]/bits/digitalBits from:
+ *          slot (lagIndex - lagFrames + 7) % 7.
+ *
+ *          Only CreateandSetupHeroMoby sets it: the 3+ local player path passes 2,
+ *          the other path passes a global the multiplayer level init sets to 5.
+ *          Both call the setter through a jal whose delay slot writes a1, so the
+ *          delay slots are rewritten to li a1,<frames> and the engine stores our value.
+ *          Single player never runs that level init (PAD starts at lagFrames 0),
+ *          which is why the delay only exists in multiplayer.
+ *
+ *          The engine's setter only clears the ring state when lagFrames grows, so
+ *          the local pads are reset here whenever the depth changes.
+ * ARGS :
+ *			isMultiplayer:	1 when the multiplayer player config moby exists.
+ * RETURN :
+ * AUTHOR :			Philip762
+ */
+void patchInputLag(int isMultiplayer)
+{
+	static int appliedFrames = -1;
+	int value = config.inputLag;
+	int frames;
+	u32 site;
+	u32 li;
+	PAD* pads[4];
+	int padCount = 0;
+	int i;
+
+	if (!isInGame())
+		return;
+
+	if (value < 0 || value > INPUTLAG_MAX_FRAMES + 1)
+		value = 0;
+
+	site = GetAddress(&vaPadLagFrames_SetCall);
+	if (site == 0)
+		return;
+
+	// P1_PAD..P3_PAD in libuya's pad.h do not match the live PAD objects
+	// (they point 0x80 into them); the engine's own PAD_POINTER table does.
+	// Entries repeat, so keep only the distinct plausible pointers.
+	for (i = 0; i < 7; ++i)
+	{
+		PAD* pad = PAD_POINTER[i];
+		int j;
+
+		if ((u32)pad < 0x00100000 || (u32)pad >= 0x02000000)
+			continue;
+		if (pad->lagFrames < 0 || pad->lagFrames > INPUTLAG_MAX_FRAMES)
+			continue;
+
+		for (j = 0; j < padCount; ++j)
+		{
+			if (pads[j] == pad)
+				break;
+		}
+		if (j == padCount)
+			pads[padCount++] = pad;
+	}
+
+	if (padCount == 0)
+		return;
+
+	if (!isMultiplayer || value == 0)
+	{
+		// Vanilla: restore the two engine arguments.
+		if (*(u32*)(site + 4) != 0x24050002)
+			POKE_U32(site + 4, 0x24050002);
+		if (*(u32*)(site + 0x14) != 0x8F8591A0)
+			POKE_U32(site + 0x14, 0x8F8591A0);
+
+		if (appliedFrames < 0)
+			return;
+
+		// Undo our own pad writes. Single player never sets the depth;
+		// multiplayer's default is 5 for 1-2 local players and 2 for 3+.
+		if (!isMultiplayer)
+			frames = 0;
+		else
+			frames = GAME_NET_INFO->numLocalPlayers < 3 ? 5 : 2;
+
+		if (frames == appliedFrames)
+			return;
+	}
+	else
+	{
+		frames = value - 1;
+		li = 0x24050000 | (u32)frames;
+
+		if (*(u32*)(site + 4) != li)
+			POKE_U32(site + 4, li);
+		if (*(u32*)(site + 0x14) != li)
+			POKE_U32(site + 0x14, li);
+
+		if (frames == appliedFrames)
+			return;
+	}
+
+	for (i = 0; i < padCount; ++i)
+	{
+		pads[i]->lagFrames = frames;
+		pads[i]->lagIndex = 0;
+		pads[i]->lagValidSize = 0;
+	}
+
+	appliedFrames = frames;
+
+	DPRINTF("INPUTLAG: %d frame(s)\n", frames);
+}
+
+/*
  * NAME :		patchSideFlipJoystickVal
  * DESCRIPTION :Patches joystick offset value for checking if to side flip or not.
  * NOTES :
@@ -4272,6 +4389,9 @@ int main(void)
 
 		// Patch Analog Stick Deadzone
 		patchControllerDeadzone();
+
+		// Patch Input Lag
+		patchInputLag(mpMoby != NULL);
 
 		// Patch Weapon Ordering when Respawning
 		patchResurrectWeaponOrdering();

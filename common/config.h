@@ -71,6 +71,7 @@ typedef struct PatchConfig {
   char fluxShotColor;
   char fluxGlowColor;
   char fluxOtherColors;
+  char inputLag;
 
   // Non-serialized config values
   char kothScrollSpeed;
@@ -78,6 +79,11 @@ typedef struct PatchConfig {
   char kothHillFxId;
   char playerSyncRate;
 } PatchConfig_t;
+
+// Input Lag list: 0 = vanilla, 1 = 0 frames .. INPUTLAG_MAX_FRAMES + 1 = 6 frames.
+// The pad history ring is 7 slots and the read is (lagIndex - lagFrames + 7) % 7,
+// so 6 frames is the deepest delay it can hold.
+#define INPUTLAG_MAX_FRAMES 6
 
 // Game Rules Tab
 typedef struct PatchGameConfig {

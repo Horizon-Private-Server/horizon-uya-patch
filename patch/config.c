@@ -269,6 +269,22 @@ MenuElem_ListData_t dataDeadzone = {
     }
 };
 
+MenuElem_ListData_t dataInputLag = {
+    .value = &config.inputLag,
+    .stateHandler = NULL,
+    .count = INPUTLAG_MAX_FRAMES + 2,
+    .items = (const char * const[]) {
+      "Vanilla",           // 0 - engine default (5 frames for 1-2 players, 2 for 3+)
+      "0 frames",          // 1 - no input delay
+      "1 frame",           // 2
+      "2 frames",          // 3
+      "3 frames",          // 4
+      "4 frames",          // 5
+      "5 frames",          // 6
+      "6 frames",          // 7 - the ring ceiling
+    }
+};
+
 
 
 
@@ -569,6 +585,7 @@ MenuElem_t menuElementsGeneral[] = {
   { "Camera Pull", toggleInvertedActionHandler, menuStateAlwaysEnabledHandler, &config.aimAssist, "Toggles code that pulls the camera towards nearby targets when aiming." },
   { "Camera Shake", toggleInvertedActionHandler, menuStateAlwaysEnabledHandler, &config.disableCameraShake, "Toggles the camera shake caused by nearby explosions." },
   { "Controller Dead Zone", listActionHandler, menuStateAlwaysEnabledHandler, &dataDeadzone, "How far either analog stick must move before the game registers it, as a percentage of the stick's travel." },
+  { "Input Lag", listActionHandler, menuStateAlwaysEnabledHandler, &dataInputLag, "How many frames the game delays your controller input by in multiplayer. The engine uses 5 frames for 1-2 players and 2 for 3 or more players; 0 frames removes the delay." },
   { "Disable D-Pad Movement", toggleActionHandler, menuStateAlwaysEnabledHandler, &config.disableDpadMovement, "Disables the d-pad moving your character in game." },
   // { "Disable Strafing Side-Flips", toggleActionHandler, menuStateAlwaysEnabledHandler, &config.dlStyleFlips, "Disables Strafing Side-Flips." },
   { "Field of View", rangeActionHandler, menuStateAlwaysEnabledHandler, &dataFieldOfView },
