@@ -11,6 +11,7 @@
 #include "config.h"
 #include "messageid.h"
 #include "include/config.h"
+#include "include/skins.h"
 #include "module.h"
 
 #define LINE_HEIGHT         (0.05)
@@ -202,6 +203,23 @@ MenuElem_ListData_t dataLevelOfDetail = {
 #endif
     .items = (const char * const[]) { "Potato", "Low", "Normal", "High" }
 };
+
+#ifdef UYA_NTSC
+static MenuElem_ListData_t dataSkinOverride = {
+    .value = &skinChoice,
+    .count = 4,
+    .items = (const char * const[]) { "None", "Courtney Gears", "RoboSkidd", "Disabled" }
+};
+static void skinDownloadState(TabElem_t* tab, MenuElem_t* element, int* state)
+{
+    menuStateEnabledInMenusHandler(tab, element, state);
+    if (skinChoice == SKIN_DISABLED) *state = ELEMENT_HIDDEN;
+}
+static void downloadSkinSelectHandler(TabElem_t* tab, MenuElem_t* element)
+{
+    skinDownload(element->name == skinButton[1]);
+}
+#endif
 
 MenuElem_ListData_t dataPlayerSyncRate = {
     .value = &config.playerSyncRate,
@@ -533,6 +551,11 @@ MenuElem_t menuElementsGeneral[] = {
   { "Refresh Maps", buttonActionHandler, menuStateEnabledInMenusHandler, gmRefreshMapsSelectHandler, "Refresh the custom map list." },
 #ifdef MAPBOOTELF
   { "Boot Map Downloader", buttonActionHandler, menuStateHandler_BootMapDownloaderStateHandler, downloadMapUpdatesSelectHandler },
+#endif
+#ifdef UYA_NTSC
+  { "Skin Override", listActionHandler, menuStateEnabledInMenusHandler, &dataSkinOverride, "None shows downloaded skins on others. Disabled skips all custom skins on the next map. Files are kept." },
+  { skinButton[0], buttonActionHandler, skinDownloadState, downloadSkinSelectHandler, "Save Gears to the selected host or USB device. Leave Skin Override on None to see other players only." },
+  { skinButton[1], buttonActionHandler, skinDownloadState, downloadSkinSelectHandler, "Save RoboSkidd to the selected host or USB device. Leave Skin Override on None to see other players only." },
 #endif
   { "Game Server (Host)", listActionHandler, menuStateAlwaysEnabledHandler, &dataGameServers, "Which game server you'd like to use when creating a game. Takes effect the next time you create a game." },
 
@@ -3232,7 +3255,17 @@ void configMenuDisable(void)
   // send config to server for saving
   void * lobbyConnection = netGetLobbyServerConnection();
   if (lobbyConnection)
+  {
+#ifdef UYA_NTSC
+    // The original first 24 bytes stay in place. Legacy plugins read 20.
+    struct { PatchConfig_t settings; u32 choice; } wire;
+    wire.settings = config;
+    wire.choice = skinSaveTag();
+    netSendCustomAppMessage(lobbyConnection, NET_LOBBY_CLIENT_INDEX, CUSTOM_MSG_ID_CLIENT_USER_CONFIG, sizeof(wire), &wire);
+#else
     netSendCustomAppMessage(lobbyConnection, NET_LOBBY_CLIENT_INDEX, CUSTOM_MSG_ID_CLIENT_USER_CONFIG, sizeof(PatchConfig_t), &config);
+#endif
+  }
 
   // 
   // update and send gameconfig

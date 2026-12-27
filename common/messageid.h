@@ -180,6 +180,9 @@ enum CustomMessageId
 	CUSTOM_MSG_ID_JOIN_WORLD_STATE = 35,
 	CUSTOM_MSG_ID_JOIN_FLAG_STATE = 36,
 	CUSTOM_MSG_ID_HEALTH_BOX = 37,
+    CUSTOM_MSG_ID_SKIN_REQUEST = 38,
+    CUSTOM_MSG_ID_SKIN_BLOCK = 39,
+    CUSTOM_MSG_ID_SKIN_ROSTER = 40,
 
     /*
      * Start of custom message ids reserved for custom game modes.

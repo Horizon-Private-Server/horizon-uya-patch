@@ -12,6 +12,7 @@
 #include <libuya/utils.h>
 #include <libuya/interop.h>
 #include "include/config.h"
+#include "include/skins.h"
 #include "module.h"
 
 #include <sifcmd.h>
@@ -1069,12 +1070,19 @@ int beginLoadingSoundWad(void* dest)
 void hookedLoad(void * dest, u32 sectorStart, u32 sectorSize)
 {
   if (LOAD_LEVEL_PART_ID == 0) {
+#ifdef UYA_NTSC
+    skinBeginLevel();
+#endif
     MapLoaderState.LevelBuffer = dest;
     MapLoaderState.GameplayBuffer = 0;
     MapLoaderState.SoundBuffer = 0;
     MapLoaderState.Loaded = 0;
   } else {
     MapLoaderState.GameplayBuffer = dest;
+#ifdef UYA_NTSC
+    if (LOAD_LEVEL_PART_ID == 1 && LOAD_LEVEL_MAP_ID >= 40 && LOAD_LEVEL_MAP_ID <= 49 && !MapLoaderState.Enabled)
+      skinStage(MapLoaderState.LevelBuffer, dest, HAS_LOADED_MODULES);
+#endif
   }
 
 	// Check if loading MP map

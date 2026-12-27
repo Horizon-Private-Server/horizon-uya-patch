@@ -28,6 +28,7 @@ extern int  size_usbserv_irx;
 
 
 // rpc.c
+int rpcUSBIdle(void);
 int rpcUSBInit(void);
 int rpcUSBReset(void);
 int rpcUSBopen(char *filename, int flags);

@@ -27,6 +27,9 @@
 #include <libuya/moby.h>
 
 void FlushCache(int operation);
+#ifdef UYA_NTSC
+#include "skin_hook.h"
+#endif
 
 // int selfDestruct __attribute__((section(".config"))) = 0;
 
@@ -1718,6 +1721,21 @@ int main (void)
 	if (!hasClearedMemory)
 	{
 		hasClearedMemory = 1;
+#ifdef UYA_NTSC
+        {
+            const SkinMap *m = skinMapFor(*(volatile int *)0x24145c);
+            int restored = 0;
+            if (!m) m = skinMapFor(GAME_MAP_ID);
+            if (m) {
+                restored = skinRestoreCall((volatile u32 *)m->stagedCall, m);
+                restored |= skinRestoreCall((volatile u32 *)m->call, m);
+            }
+            if (restored) {
+                FlushCache(0);
+                FlushCache(2);
+            }
+        }
+#endif
 		for (i = 0; i < patchesSize; ++i)
 		{
 			int context = patches[i][0];

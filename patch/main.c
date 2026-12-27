@@ -38,6 +38,7 @@
 #include "interop/patch.h"
 #include "interop/playersync.h"
 #include "include/config.h"
+#include "include/skins.h"
 #include "include/cheats.h"
 #include "include/exception_protocol.h"
 
@@ -3539,6 +3540,9 @@ int main(void)
 
 	// Run map loader
 	runMapLoader();
+#ifdef UYA_NTSC
+    skinTick();
+#endif
 #ifdef JOIN_IN_PROGRESS
 	joinTick();
 #endif

@@ -84,6 +84,11 @@ static unsigned int currentCmd = 0;
 
 
 //--------------------------------------------------------------
+int rpcUSBIdle(void)
+{
+	return RPCCLIENT_INITED && currentCmd == CMD_NONE;
+}
+
 int rpcUSBInit(void)
 {
 	int ret = 0;
