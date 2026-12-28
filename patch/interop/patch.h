@@ -49,7 +49,6 @@ variableAddressCompact_t vaSetTextureArrow_Hook;
 variableAddressCompact_t vaPadDeadzone_CompareInput;
 variableAddressCompact_t vaPadDeadzone_OffsetInput;
 variableAddressCompact_t vaPadDeadzone_ScaleInput;
-variableAddressCompact_t vaPadLagFrames_SetCall;
 
 VariableAddress_t vaDisableWrenchAimAssist_Addr;
 VariableAddress_t vaFluxIllumination1_Addr;
